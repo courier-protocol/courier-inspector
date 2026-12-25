@@ -1,0 +1,19 @@
+[package]
+name = "courier-capture"
+description = "Recording format of the Courier Inspector: records, writer, reader, key log"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+default = []
+# SECRET DATA. Compiles the writer of the key log. Test builds only: a release build fails.
+keylog = []
+
+[dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true

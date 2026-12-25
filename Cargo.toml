@@ -1,0 +1,52 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/courier-capture",
+    "crates/courier-record",
+    "crates/courier-decode",
+    "crates/courier-inspect",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.88"
+license = "Apache-2.0"
+publish = false
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.dependencies]
+courier-capture = { path = "crates/courier-capture" }
+courier-decode = { path = "crates/courier-decode" }
+
+# The core repository is expected next to this one.
+courier-core = { path = "../courier/crates/courier-core", default-features = false }
+courier-security = { path = "../courier/crates/courier-security", default-features = false }
+courier-device = { path = "../courier/crates/courier-device", default-features = false }
+courier-gateway = { path = "../courier/crates/courier-gateway" }
+courier-server = { path = "../courier/crates/courier-server" }
+courier-sim = { path = "../courier/crates/courier-sim" }
+courier-net = { path = "../courier/crates/courier-net", default-features = false }
+courier-ble = { path = "../courier/crates/courier-ble" }
+courier-demo = { path = "../courier/crates/courier-demo" }
+
+# Reader of JSON from untrusted files, and the JSON output.
+serde_json = "1"
+
+# Only for the feature `live` of courier-record: the demo loops of the core need them.
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "sync", "signal", "io-std", "io-util"] }
+rand_core = { version = "0.6.4", default-features = false }
+reqwest = { version = "0.13", default-features = false }
+
+# `courier-security` needs these entries in every workspace that builds it. See the root
+# `Cargo.toml` of the core and its ARCHITECTURE.md, "Defects found in dependencies".
+[profile.dev.package.lakers-shared]
+overflow-checks = false
+[profile.release.package.lakers-shared]
+overflow-checks = false
+
+# The cryptography is slow without optimization. The simulator runs many handshakes.
+[profile.dev.package."*"]
+opt-level = 2
