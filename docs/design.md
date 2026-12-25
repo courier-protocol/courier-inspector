@@ -1,6 +1,7 @@
 # Courier Inspector: design of version 1
 
-State: design, no code. Date: 2026-12-25.
+State: work package A (9.6) is implemented. The decoder (B) and the viewer
+(C) are design. Date: 2026-12-26.
 
 The Courier Inspector is a tool for developers. It records what a Courier
 gateway and a Courier server send and receive, and it shows the recording.
@@ -83,7 +84,7 @@ Rejected containers:
 The first line is the header.
 
 ```json
-{"courier-recording":1,"role":"gateway","clock":"unix","start_ms":1798243200000,"node":"gw-0","tool":"courier-record 0.1.0","keylog":false}
+{"courier-recording":1,"role":"gateway","clock":"unix","start_ms":1798243200000,"node":"gw-0","tool":"courier-record 0.1.0"}
 ```
 
 | Key | Type | Content |
@@ -93,8 +94,8 @@ The first line is the header.
 | `clock` | string | `unix` or `sim`. See 2.5. |
 | `start_ms` | uint or null | Unix time in milliseconds at the creation of the file. Null with the clock `sim`. |
 | `node` | string | Name that the operator gave to the node, at most 64 bytes. |
-| `tool` | string | Name and version of the writer. |
-| `keylog` | bool | Only for a server: the process also writes a key log (Section 3). |
+| `tool` | string | Name and version of the writer, at most 64 bytes. |
+| `keylog` | bool | Only for a server: the process also writes a key log (Section 3). Absent means false. |
 
 ### 2.3 Records
 
@@ -125,7 +126,7 @@ Records of a server. The source is `courier_server::Server::sync`.
 
 | `k` | Fields |
 |-----|--------|
-| `sync` | `src` (source prefix of the gateway: IPv4 /24 or IPv6 /48, as text), `body` (request body as received), `len` (optional), `status` (200, 400, 413, 503), `reply` (CBOR of the sync response, only with 200), `retry_s` (only with 503) |
+| `sync` | `src` (source prefix of the gateway: IPv4 /24 or IPv6 /48, as text), `body` (request body as received), `len` (optional), `status` (200, 400, 413, 503), `reply` (CBOR of the sync response, only with 200), `reply_len` (optional), `retry_s` (only with 503) |
 
 `status` is the HTTP status that Section 6.4 gives for the reply of the
 state machine. 503 stands for the overload reply. A request that the HTTP
@@ -146,13 +147,15 @@ Rules of the writer:
   pair (`addr`, `data`) is new, if the connectable flag changed, or if 5 s
   passed since it wrote this pair. `rep` is the number of equal
   advertisements that it did not write since the last record of this pair.
-  The table of pairs has 1024 entries. A full table is cleared.
+  The table of pairs has 1024 entries. A full table is cleared. The
+  number of advertisements that were not written since the last record of
+  a pair is then lost, as at the end of the file.
 - **Blob data.** A BLOB data frame (frame type 2, Section 7.3) is recorded
   with its first 5 bytes: header, unit and offset. `len` is the full
   length of the frame. The data is encrypted firmware and is not useful
   for diagnosis.
 - **Long values.** A value above its limit (2.6) is cut. `len` then holds
-  the full length.
+  the full length. The full length of a `reply` is in `reply_len`.
 - **Bodies of the gateway.** The gateway machine holds a sync request and a
   sync response as values, not as bytes. The writer encodes them with
   `SyncRequest::encode`, `SyncResponse::encode` and `Consent::encode` of
@@ -162,6 +165,9 @@ Rules of the writer:
   that the gateway does not know are lost. A body that the gateway could
   not parse appears as `err: failed`. The server recording has the exact
   request bytes.
+- **Start of the recording.** The observer must be in place before the
+  node handles its first event. A recording that starts later has no
+  `online` record.
 - **Not recorded.** `Event::Tick`, `Event::WritesDone`, `Event::Position`.
   The position of the gateway is location data of its operator. It appears
   in a recording only inside a sync request, and only if the operator
@@ -186,18 +192,24 @@ Example of a gateway recording (shortened values):
 
 - The reader works on a stream. It needs no seek. It can read a file that
   another process still writes.
-- A line has at most 262144 bytes. The reader skips a longer line up to
-  the next LF and counts it as a bad line.
+- A line has at most 266240 bytes without the LF. The reader skips a
+  longer line up to the next LF and counts it as a bad line.
 - A line in the middle that is not a JSON object, or that has no valid `t`
-  and `k`, is a bad line. The reader counts it and continues. After 1000
-  bad lines it stops and reports the file as damaged.
+  and `k`, is a bad line. The reader counts it and continues. At bad line
+  1001 it stops and reports the file as damaged.
 - A last line without LF is the cut end. The reader drops it and sets the
   flag `cut`.
 - A record with a known kind and a missing or malformed field is a bad
-  line.
-- The reader stops after 2,000,000 records and sets the flag `truncated`.
-- No input makes the reader panic. No input makes it allocate more than
-  the line limit per line.
+  line. A value above its limit of 2.6 is a malformed field.
+- A line with an unknown kind has no effect and is not counted. The line
+  numbers count it.
+- The reader does not check that `t` does not decrease. The decoder sorts
+  the records by time.
+- `Reader` holds one line in memory. `read_all` keeps all records. It stops
+  after 2,000,000 records or 256 MiB and sets the flag `truncated`.
+- No input makes the reader panic. The JSON parser builds a tree of the
+  line. The tree can be larger than the line by a constant factor, and it
+  is freed before the next line.
 
 ### 2.5 Clock
 
@@ -228,16 +240,18 @@ before the gateway sent it.
 
 | Item | Limit | Action at the limit |
 |------|-------|---------------------|
-| Size of one file | 64 MiB by default, option of the recording program | The writer writes `end` with `why: limit` and stops. The node continues its work. |
+| Size of one file | 64 MiB by default, option of the recording program, 1 to 256 MiB | The writer writes `end` with `why: limit` and stops. The node continues its work. |
 | `data` of `adv` | 64 bytes | Cut, `len` set |
 | `data` of `rx`, `tx` | 512 bytes (largest attribute value, Section 4.3) | Cut, `len` set |
 | `body` of `req`, `res`, `sync`; `reply` | 65536 bytes (Section 6.3) | Cut, `len` set. The decoder does not parse a cut body. |
 | `name` | 100 bytes (Section 3.1) | The value comes from a validated `ServerName`. |
-| Line | 262144 bytes | A writer never produces a longer line. |
+| `node`, `tool`, `src` | 64 bytes | Cut at a character |
+| `text` of `mark` | 200 bytes | Cut at a character |
+| Line | 266240 bytes | A writer never produces a longer line. A `sync` record with two bodies of 65536 bytes has 262144 hexadecimal digits and the other fields. |
 
 The writer makes one `write` call per record and uses no buffer of its
-own. A record is in the file or it is not. If a write fails, the writer
-stops, and the node logs the failure once. A recording never stops or
+own. If a write fails, the writer stops, and the node logs the failure
+once. The file can then have a cut end. A recording never stops or
 delays the node on purpose. A slow disk delays the node, because the write
 is synchronous. This is acceptable for a development tool and is stated in
 the help text.
@@ -302,7 +316,8 @@ COURIER_CONTEXT_SET_V1 <message_1_hash> <c_i> <c_r> <kid_i> <keys>
 | `keys` | 56 | `ContextSet::to_bytes` of `courier-security`: Master Secret (16), Master Salt (8), `K_eid` (16), `K_kid` (16), Section 8.4 |
 
 A reader ignores a line with an unknown label. It counts a line with a
-known label and a wrong field as a bad line.
+known label and a wrong field as a bad line, and also a line above 1024
+bytes. It keeps at most 65536 entries.
 
 What a line allows:
 
@@ -334,7 +349,8 @@ What the key log does not hold:
    feature of any crate. A program with the feature writes a key log only
    with the option `--keylog FILE`. No environment variable switches it
    on.
-2. **Not in a release build.** `courier-record` has this item:
+2. **Not in a release build.** `courier-capture`, the crate that has the
+   writer of the key log, has this item:
 
    ```rust
    #[cfg(all(feature = "keylog", not(debug_assertions)))]
@@ -343,14 +359,21 @@ What the key log does not hold:
 
    The feature `keylog` of `courier-server` in the core only gives the
    keys to an observer that the program installed. It writes no file.
-   `scripts/check-keylog.sh` checks three facts: the default feature set of
-   every crate of this repository has no `keylog`, a release build with
-   the feature fails, and `cargo tree -e features` of the core programs
-   `courier-gateway` and `courier-server` has no `keylog`.
+   `scripts/check-keylog.sh` checks three facts. The resolved features of
+   every crate of this repository and of the core programs have no
+   `keylog` by default. A release build with the feature fails. The
+   programs `courier-record` (debug and release) and `courier-server` of
+   the core, built without the feature, contain no function name and no
+   text of the key log writer. The script finds the same names in a build
+   with the feature, so the search itself is checked.
+
+   Limit: the compiler has no direct test for a release build. The item
+   tests `debug_assertions`. A changed cargo profile that switches them on
+   in a release build defeats it.
 3. **File.** The writer creates the file with `create_new` and mode 0600.
    It refuses an existing path. It does not follow a symbolic link,
-   because `create_new` fails on one. The key log writer exists only on
-   Unix (`cfg(unix)`).
+   because `create_new` fails on one. A build with the feature fails on a
+   system that is not Unix.
 4. **Loud warning.** At the start the program prints a block of several
    lines on standard error. It names the file and states that the keys of
    all devices that connect are exposed, and that the build is for tests.
@@ -370,11 +393,10 @@ What the key log does not hold:
 ## 4. Hooks in the core
 
 The inspector needs three changes of the core, on the branch
-`inspector-hooks`. They are about 70 lines. No crate gets a new
-dependency. `courier-gateway` still does not depend on
+`inspector-hooks`. They add 103 lines and remove 8, without the tests. No
+crate gets a new dependency. `courier-gateway` still does not depend on
 `courier-security`. `courier-security`, `courier-device`, `courier-core`,
-`courier-net` and `courier-demo` do not change. The signatures below are
-read against the code. They were not compiled.
+`courier-net` and `courier-demo` do not change.
 
 ### 4.1 `courier-gateway`: observer of the machine
 
@@ -469,7 +491,7 @@ pub fn set_tap(&mut self, tap: Option<Box<dyn Tap>>) -> Option<Box<dyn Tap>>;
 `KeyExport` has no `Debug` implementation. `ContextSet` already prints no
 key in its `Debug` output.
 
-### 4.3 `courier-sim`: two small changes
+### 4.3 `courier-sim`: three small changes
 
 `crates/courier-sim/src/world.rs`:
 
@@ -480,6 +502,14 @@ key in its `Debug` output.
 - `const SERVER_EPOCH` becomes `pub const SERVER_EPOCH`. The simulated
   server counts its time from another base than the world. The recorder
   subtracts the constant (2.5).
+- `World::link_down` reported `Disconnected` and `ConnectFailed` for each
+  connection. A driver reports one of them. The recording showed a failed
+  attempt after each connection. The function now reports `Disconnected`
+  for a connection that was ready, and `ConnectFailed` for another one.
+
+`World::add_gateway` tells the new gateway its state before a caller can
+install an observer. The recording program therefore adds each gateway as
+offline, installs the observer, and then switches the gateway online.
 
 `GatewayNode::gw` and `ServerNode::server()` are public. The recording
 program installs the observers through them.
@@ -932,11 +962,12 @@ Dependencies between the crates:
 ```
 courier-capture   -> serde_json
 courier-record    -> courier-capture, courier-core, courier-gateway, courier-server
-                     feature sim:    courier-sim
-                     feature live:   courier-demo, courier-net, tokio
+                     feature sim:    courier-sim, courier-device (default feature)
+                     feature live:   courier-demo, courier-net, courier-ble, tokio, reqwest,
+                                     rand_core
                      feature keylog: courier-server/keylog, courier-capture/keylog
 courier-decode    -> courier-capture, courier-core, courier-security, serde_json
-courier-inspect   -> courier-decode, courier-capture, getrandom
+courier-inspect   -> courier-decode, courier-capture, serde_json, getrandom
 ```
 
 Third-party dependencies and their reasons:
@@ -946,6 +977,7 @@ Third-party dependencies and their reasons:
 | `serde_json` (without `serde_derive`) | Reader of JSON from untrusted files, and the JSON output. A JSON parser is not written here. |
 | `getrandom` | Token of the viewer. It is already in the tree of the core. |
 | `tokio` | Only with the feature `live`: the demo loops of the core need it. |
+| `reqwest`, `rand_core` | Only with the feature `live`: the types `Certificate` and `OsRng` in the interfaces of the core. |
 
 Not used: an argument parser (the programs have few options), a
 hexadecimal crate, a time crate (UTC text from Unix milliseconds needs 20
@@ -975,8 +1007,11 @@ shared crates have the same versions. The lock file is committed.
 
 ```rust
 pub const VERSION: u32 = 1;
-pub const MAX_LINE: usize = 262_144;
+pub const MAX_LINE: usize = 266_240;
 pub const MAX_RECORDS: usize = 2_000_000;
+pub const MAX_FILE: u64 = 256 * 1024 * 1024;      // bytes that read_all reads
+pub const MAX_BAD_LINES: u32 = 1000;
+// Limits of 2.6: MAX_ADV, MAX_FRAME, MAX_BODY, MAX_NAME, MAX_NODE, MAX_MARK
 pub const DEFAULT_FILE_LIMIT: u64 = 64 * 1024 * 1024;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1004,6 +1039,10 @@ pub struct Record {
 /// Bytes with the length before a cut.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Bytes { pub data: Vec<u8>, pub len: usize }
+impl Bytes {
+    pub fn cut(data: &[u8], max: usize) -> Bytes;
+    pub fn is_cut(&self) -> bool;
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Event {
@@ -1050,12 +1089,12 @@ pub struct Writer { /* private */ }
 impl Writer {
     /// Creates the file (`create_new`, mode 0600 on Unix) and writes the header.
     pub fn create(path: &Path, header: &Header, limit_bytes: u64) -> io::Result<Writer>;
-    /// Appends one record. After a failed write or at the limit the writer is closed and
-    /// later calls do nothing.
-    pub fn write(&mut self, record: &Record);
+    /// Appends one record. A failed write closes the writer and is the only error. At the
+    /// limit the writer writes `end` and closes. Later calls do nothing.
+    pub fn write(&mut self, record: &Record) -> io::Result<()>;
     pub fn is_open(&self) -> bool;
-    /// Writes the `end` record.
-    pub fn close(self);
+    /// Writes the `end` record with the time of the last record.
+    pub fn close(self) -> io::Result<()>;
 }
 
 #[derive(Debug)]
@@ -1092,8 +1131,14 @@ pub struct Recording {
 }
 pub fn read_all(input: impl BufRead) -> Result<Recording, ReadError>;
 
+pub mod hex {
+    pub fn encode(bytes: &[u8]) -> String;
+    pub fn decode(text: &str) -> Option<Vec<u8>>;
+    pub fn decode_array<const N: usize>(text: &str) -> Option<[u8; N]>;
+}
+
 pub mod keylog {
-    #[derive(Clone, PartialEq, Eq)]           // no Debug that prints `keys`
+    #[derive(Clone, PartialEq, Eq)]           // `Debug` prints only `c_r`
     pub struct Entry {
         pub message_1_hash: [u8; 32],
         pub c_i: Vec<u8>,
@@ -1101,13 +1146,13 @@ pub mod keylog {
         pub kid_i: Vec<u8>,
         pub keys: [u8; 56],
     }
-    pub struct KeyLog { pub entries: Vec<Entry>, pub bad_lines: u32 }
+    pub struct KeyLog { pub entries: Vec<Entry>, pub bad_lines: u32, pub truncated: bool }
     /// At most 65536 entries and 1024 bytes per line.
     pub fn read(input: impl BufRead) -> io::Result<KeyLog>;
 
-    #[cfg(all(feature = "keylog", unix))]
+    #[cfg(feature = "keylog")]
     pub struct KeyLogWriter { /* private */ }
-    #[cfg(all(feature = "keylog", unix))]
+    #[cfg(feature = "keylog")]
     impl KeyLogWriter {
         /// Creates the file (`create_new`, mode 0600) and writes the comment lines.
         pub fn create(path: &Path) -> io::Result<KeyLogWriter>;
@@ -1133,8 +1178,11 @@ pub enum TimeBase {
 pub struct Recorder { /* Arc<Mutex<..>> */ }
 impl Recorder {
     pub fn new(writer: courier_capture::Writer, time: TimeBase) -> Recorder;
+    /// Creates the file of a node that runs in real time.
+    pub fn create(path: &Path, role: Role, node: &str, keylog: bool, limit_bytes: u64)
+        -> io::Result<Recorder>;
     pub fn mark(&self, machine_now: courier_core::Instant, text: &str);
-    pub fn close(&self);
+    pub fn close(&self, machine_now: courier_core::Instant);
 }
 
 /// Implements `courier_gateway::Tap`. Holds the table of repeated advertisements.
@@ -1145,7 +1193,7 @@ impl GatewayTap { pub fn new(recorder: Recorder) -> GatewayTap; }
 pub struct ServerTap { /* private */ }
 impl ServerTap {
     pub fn new(recorder: Recorder) -> ServerTap;
-    #[cfg(all(feature = "keylog", unix))]
+    #[cfg(feature = "keylog")]
     pub fn with_key_log(self, log: courier_capture::keylog::KeyLogWriter) -> ServerTap;
 }
 ```
@@ -1154,7 +1202,8 @@ Program:
 
 ```
 courier-record sim SCENARIO --out DIR [--seed N] [--keylog]
-courier-record server  --record FILE [--keylog FILE] [--dir DIR] [--listen ADDR]
+courier-record server  --record FILE [--node NAME] [--limit-mb N] [--keylog FILE]
+                       [--dir DIR] [--listen ADDR]
 courier-record gateway --record FILE [--node NAME] [--limit-mb N]
                        [the options of the core program courier-gateway]
 ```
@@ -1165,14 +1214,15 @@ feature `live`. They are the demo programs of the core with an observer.
 Their `main` functions repeat about 170 lines of `courier-demo`, because
 the core cannot depend on this repository.
 
-Scenarios of `sim`, each with a fixed default seed:
+Scenarios of `sim`, each with a fixed default seed. A scenario fails if it
+does not reach its end, which can happen with another seed.
 
 | Name | Content | Question that it shows |
 |------|---------|------------------------|
 | `first-contact` | First handshake and one uplink through an online gateway | Baseline |
 | `offline-gateway` | Uplink through an offline gateway that syncs 4 h later | Why is a message late? |
 | `downlink` | Request of the server with `wake`, response of the device | What does the server answer? |
-| `no-consent` | The device names a host that fails the consent check | Why does my device not connect? |
+| `no-consent` | The device names a host that fails the consent check. The link is slow, so the refusal arrives during the first uplink and the gateway answers with NACK reason 2. | Why does my device not connect? |
 | `lossy-link` | Frame loss and failed connections | Incomplete messages, repeated offers |
 | `two-gateways` | The same uplink through two gateways | Links by `msg-id` |
 | `key-update` | Key update after 30 days | Two context sets in one key log |
@@ -1271,6 +1321,7 @@ pub struct Input { pub name: String, pub recording: courier_capture::Recording }
 pub struct Options { pub keys: Vec<courier_capture::keylog::Entry> }
 
 pub struct Decoded { pub sources: Vec<Source>, pub summary: Summary, pub items: Vec<Item> }
+// `Source`, `Summary`, `Link` and `Dir` have the fields of 9.4, all public.
 
 /// Decodes complete recordings. Fails only if the clocks of the inputs differ.
 pub fn decode(inputs: Vec<Input>, options: Options) -> Result<Decoded, DecodeError>;
@@ -1317,7 +1368,7 @@ pub fn serve(decoded: courier_decode::Decoded, port: u16) -> std::io::Result<()>
 
 Order: A1, then A2, B and C at the same time.
 
-**A1: format crate and skeleton.** It unblocks B and C.
+**A1: format crate and skeleton.** It unblocks B and C. State: done.
 
 - `courier-capture` complete, with unit tests.
 - Workspace, the four crates, `courier-decode` with the types of 9.5 and a
@@ -1340,12 +1391,14 @@ Acceptance:
    dependencies, and no crate of the core.
 5. `check_shape` accepts `samples/hand/items.json`.
 
-**A2: hooks, observers, samples.**
+**A2: hooks, observers, samples.** State: done.
 
 - The changes of Section 4 on the branch `inspector-hooks` of the core.
 - `courier-record` with `sim`, `server`, `gateway`, and
   `scripts/check-keylog.sh`.
-- `samples/sim/<scenario>/` for the seven scenarios, with `keys.txt`.
+- `samples/sim/<scenario>/` for the seven scenarios, with `keys.txt`, and
+  `samples/sim-no-keylog/first-contact/` from a build without the feature.
+  `scripts/make-samples.sh` writes them, and compares them with `--check`.
 - `samples/damaged/`: a sample with a cut end, and one with a bad line in
   the middle.
 
@@ -1361,7 +1414,8 @@ Acceptance:
    before its actions, and that the server observer sees a reply for each
    kind of `SyncReply`.
 3. `courier-record sim first-contact --out D --keylog` gives the same
-   bytes in two runs with the same seed.
+   bytes in two runs with the same seed. A test compares a new run with
+   the committed samples.
 4. Each sample has a header, an `end` record and no bad line. The
    scenario `first-contact` has at least: one `adv`, one `connected`, an
    `rx` with entry 254, a `req` and a `res` of the kind `sync`, and one
@@ -1375,6 +1429,8 @@ Acceptance:
    in one process on the loopback interface, as
    `courier-demo/tests/end_to_end.rs` does. It records both sides, and
    the files pass the reader without a bad line.
+8. A test opens every protected uplink in server recordings with the key
+   log and finds the payloads that the device sent.
 
 **B: decoder and commands.** Needs A1. Uses the samples of A2 when they
 exist, and `samples/hand` before.
