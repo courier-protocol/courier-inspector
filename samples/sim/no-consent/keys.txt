@@ -1,0 +1,2 @@
+# Courier key log, version 1. SECRET. Test use only.
+# A line lets its holder read and forge all messages of one context set.
