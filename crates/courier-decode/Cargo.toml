@@ -1,0 +1,15 @@
+[package]
+name = "courier-decode"
+description = "Decoder of the Courier Inspector: records and keys to items"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+courier-capture.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

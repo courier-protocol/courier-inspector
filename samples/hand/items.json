@@ -1,0 +1,91 @@
+{
+ "format": "courier-inspect",
+ "version": 1,
+ "sources": [
+  {
+   "index": 0,
+   "name": "gw.courier.jsonl",
+   "role": "gateway",
+   "node": "gw-0",
+   "clock": "sim",
+   "start_ms": null,
+   "records": 26,
+   "closed": true,
+   "cut": false,
+   "truncated": false,
+   "bad_lines": 0,
+   "keylog": false
+  },
+  {
+   "index": 1,
+   "name": "srv.courier.jsonl",
+   "role": "server",
+   "node": "srv-0",
+   "clock": "sim",
+   "start_ms": null,
+   "records": 1,
+   "closed": false,
+   "cut": true,
+   "truncated": false,
+   "bad_lines": 0,
+   "keylog": true
+  }
+ ],
+ "summary": {
+  "t_first_ms": 1000000,
+  "t_last_ms": 1002410,
+  "keys": 1,
+  "servers": [
+   {
+    "name": "iot.example.com",
+    "consent": "failed",
+    "syncs": 1,
+    "failed": 1
+   }
+  ],
+  "devices_with_keys": [
+   {
+    "kid_i": "0102030405060708",
+    "eids": 1,
+    "addresses": 1
+   }
+  ],
+  "eids_without_keys": 0,
+  "connections": 1,
+  "failed_attempts": 1,
+  "messages": {
+   "up": 4,
+   "down": 1,
+   "decrypted": 2,
+   "nokey": 1,
+   "plain": 1
+  },
+  "problems": [
+   8,
+   11,
+   13,
+   15
+  ]
+ },
+ "items": [
+  {"id": 0, "src": 0, "line": 2, "t_ms": 1000000, "kind": "online", "dir": null, "conn": null, "eid": null, "server": null, "device": null, "msg_id": null, "len": null, "flags": [], "summary": "online", "links": [], "tree": {"label": "online", "value": null, "hex": null, "children": []}},
+  {"id": 1, "src": 0, "line": 3, "t_ms": 1000152, "kind": "adv", "dir": "up", "conn": null, "eid": "0da3a26afa80", "server": "iot.example.com", "device": null, "msg_id": null, "len": 31, "flags": [], "summary": "Profile L, data ready, hint 7f263f, EID 0da3a26afa80", "links": [], "tree": {"label": "advertisement", "value": null, "hex": "0201061b21828981e8c95230b78a41d2b65a9516c6217f263f0da3a26afa80", "children": [{"label": "address", "value": "40:00:00:00:00:01", "hex": null, "children": []}, {"label": "RSSI", "value": "-70 dBm", "hex": null, "children": []}, {"label": "flags", "value": "version 1, DATA_READY", "hex": "21", "children": []}, {"label": "hint", "value": "iot.example.com", "hex": "7f263f", "children": []}, {"label": "EID", "value": null, "hex": "0da3a26afa80", "children": []}]}},
+  {"id": 2, "src": 0, "line": 4, "t_ms": 1000152, "kind": "connect", "dir": null, "conn": null, "eid": null, "server": null, "device": null, "msg_id": null, "len": null, "flags": [], "summary": "address 40:00:00:00:00:01", "links": [], "tree": {"label": "connect", "value": null, "hex": null, "children": []}},
+  {"id": 3, "src": 0, "line": 5, "t_ms": 1000231, "kind": "connected", "dir": null, "conn": 1, "eid": null, "server": null, "device": null, "msg_id": null, "len": null, "flags": [], "summary": "address 40:00:00:00:00:01, ATT_MTU 247", "links": [], "tree": {"label": "connected", "value": null, "hex": null, "children": []}},
+  {"id": 4, "src": 0, "line": 6, "t_ms": 1000238, "kind": "frame", "dir": "up", "conn": 1, "eid": null, "server": null, "device": null, "msg_id": null, "len": 39, "flags": [], "summary": "MSG first, num 0, entry 254, length 35", "links": [{"id": 5, "rel": "message"}], "tree": {"label": "frame", "value": null, "hex": "20fe0023a400010181826f696f742e6578616d706c652e636f6d460da3a26afa800219020003f5", "children": [{"label": "type", "value": "MSG first", "hex": null, "children": []}, {"label": "num", "value": "0", "hex": null, "children": []}, {"label": "entry", "value": "254", "hex": null, "children": []}, {"label": "length", "value": "35", "hex": null, "children": []}]}},
+  {"id": 5, "src": 0, "line": 6, "t_ms": 1000238, "kind": "message", "dir": "up", "conn": 1, "eid": "0da3a26afa80", "server": "iot.example.com", "device": null, "msg_id": null, "len": 35, "flags": ["plain"], "summary": "info: iot.example.com EID 0da3a26afa80, limit 512", "links": [{"id": 4, "rel": "segment"}], "tree": {"label": "info", "value": null, "hex": null, "children": [{"label": "entry 0", "value": "iot.example.com", "hex": "0da3a26afa80", "children": []}, {"label": "limit", "value": "512", "hex": null, "children": []}, {"label": "blob", "value": "yes", "hex": null, "children": []}]}},
+  {"id": 6, "src": 0, "line": 7, "t_ms": 1000238, "kind": "frame", "dir": "down", "conn": 1, "eid": null, "server": null, "device": null, "msg_id": null, "len": 2, "flags": [], "summary": "ACK 0", "links": [], "tree": {"label": "frame", "value": null, "hex": null, "children": []}},
+  {"id": 7, "src": 0, "line": 8, "t_ms": 1000239, "kind": "request", "dir": null, "conn": null, "eid": null, "server": "iot.example.com", "device": null, "msg_id": null, "len": null, "flags": [], "summary": "request 1 to iot.example.com: consent", "links": [], "tree": {"label": "request", "value": null, "hex": null, "children": []}},
+  {"id": 8, "src": 0, "line": 9, "t_ms": 1000301, "kind": "response", "dir": null, "conn": null, "eid": null, "server": "iot.example.com", "device": null, "msg_id": null, "len": null, "flags": ["error"], "summary": "request 1 to iot.example.com: overloaded, retry after 60 s", "links": [{"id": 7, "rel": "request"}], "tree": {"label": "response", "value": null, "hex": null, "children": []}},
+  {"id": 9, "src": 0, "line": 20, "t_ms": 1000402, "kind": "message", "dir": "up", "conn": 1, "eid": "0da3a26afa80", "server": "iot.example.com", "device": "0102030405060708", "msg_id": "7c1f0be2a9d04455", "len": 80, "flags": ["decrypted", "redacted"], "summary": "combined request, C_R 9a41c07e; ctl-up n 5, limit 1152", "links": [{"id": 10, "rel": "same-bytes"}, {"id": 12, "rel": "response"}], "tree": {"label": "message", "value": "80 bytes", "hex": null, "children": [{"label": "outer CoAP", "value": null, "hex": null, "children": [{"label": "code", "value": "0.02 POST", "hex": "02", "children": []}, {"label": "token", "value": null, "hex": "a91c", "children": []}, {"label": "option 9 OSCORE", "value": null, "hex": "09009a41c07e", "children": []}, {"label": "option 21 EDHOC", "value": "(empty)", "hex": null, "children": []}]}, {"label": "EDHOC", "value": null, "hex": null, "children": [{"label": "class", "value": "combined request (RFC 9668)", "hex": null, "children": []}, {"label": "C_R", "value": null, "hex": "9a41c07e", "children": []}, {"label": "message_3", "value": "19 bytes, not decrypted", "hex": null, "children": []}]}, {"label": "OSCORE", "value": null, "hex": null, "children": [{"label": "context", "value": "base context of context set 9a41c07e, device 0102030405060708", "hex": null, "children": []}, {"label": "result", "value": "verified", "hex": null, "children": []}, {"label": "inner code", "value": "0.02 POST", "hex": "02", "children": []}]}, {"label": "control resource", "value": null, "hex": null, "children": [{"label": "ctl-up", "value": null, "hex": null, "children": [{"label": "1 n", "value": "5", "hex": null, "children": []}, {"label": "2 home record version", "value": "1", "hex": null, "children": []}, {"label": "4 limit", "value": "1152", "hex": null, "children": []}, {"label": "3 claim code", "value": "16 bytes, redacted", "hex": null, "children": []}]}]}]}},
+  {"id": 10, "src": 1, "line": 2, "t_ms": 1000420, "kind": "sync", "dir": null, "conn": null, "eid": null, "server": "iot.example.com", "device": null, "msg_id": "7c1f0be2a9d04455", "len": 112, "flags": [], "summary": "from 198.51.0.0/24: 1 uplink, 0 sightings, status 200", "links": [{"id": 9, "rel": "same-bytes"}], "tree": {"label": "sync", "value": null, "hex": null, "children": []}},
+  {"id": 11, "src": 0, "line": 21, "t_ms": 1000430, "kind": "message", "dir": "up", "conn": 1, "eid": "0da3a26afa80", "server": "iot.example.com", "device": null, "msg_id": "00112233445566ff", "len": 44, "flags": ["error", "nokey"], "summary": "no key of the key log verifies this message", "links": [], "tree": {"label": "message", "value": null, "hex": null, "children": []}},
+  {"id": 12, "src": 0, "line": 22, "t_ms": 1000500, "kind": "message", "dir": "down", "conn": 1, "eid": "0da3a26afa80", "server": "iot.example.com", "device": "0102030405060708", "msg_id": null, "len": 24, "flags": ["decrypted"], "summary": "2.04 to #9; ctl-down (empty)", "links": [{"id": 9, "rel": "request"}], "tree": {"label": "message", "value": null, "hex": null, "children": []}},
+  {"id": 13, "src": 0, "line": 23, "t_ms": 1000510, "kind": "message", "dir": "up", "conn": 1, "eid": null, "server": null, "device": null, "msg_id": null, "len": 244, "flags": ["error", "incomplete"], "summary": "MSG num 3: 244 of 600 bytes", "links": [], "tree": {"label": "message", "value": null, "hex": null, "children": []}},
+  {"id": 14, "src": 0, "line": 24, "t_ms": 1000520, "kind": "disconnected", "dir": null, "conn": 1, "eid": null, "server": null, "device": null, "msg_id": null, "len": null, "flags": [], "summary": "by the device, 0.289 s", "links": [], "tree": {"label": "disconnected", "value": null, "hex": null, "children": []}},
+  {"id": 15, "src": 0, "line": 25, "t_ms": 1000530, "kind": "connect-failed", "dir": null, "conn": null, "eid": null, "server": null, "device": null, "msg_id": null, "len": null, "flags": ["error"], "summary": "address 40:00:00:00:00:01", "links": [], "tree": {"label": "connect-failed", "value": null, "hex": null, "children": []}},
+  {"id": 16, "src": 0, "line": 26, "t_ms": 1000540, "kind": "mark", "dir": null, "conn": null, "eid": null, "server": null, "device": null, "msg_id": null, "len": null, "flags": [], "summary": "<script>alert(\"1\")</script> &amp; ' \\u{1b}[31m \\u{202e}", "links": [], "tree": {"label": "mark <script>alert(\"1\")</script> &amp; ' \\u{1b}[31m \\u{202e}", "value": "<script>alert(\"1\")</script> &amp; ' \\u{1b}[31m \\u{202e}", "hex": null, "children": []}},
+  {"id": 17, "src": 0, "line": 27, "t_ms": 1002410, "kind": "end", "dir": null, "conn": null, "eid": null, "server": null, "device": null, "msg_id": null, "len": null, "flags": [], "summary": "closed", "links": [], "tree": {"label": "end", "value": null, "hex": null, "children": []}},
+  {"id": 18, "src": 1, "line": 3, "t_ms": 1002410, "kind": "note", "dir": null, "conn": null, "eid": null, "server": null, "device": null, "msg_id": null, "len": null, "flags": ["cut"], "summary": "the file ends without an end record", "links": [], "tree": {"label": "note", "value": null, "hex": null, "children": []}}
+ ]
+}
