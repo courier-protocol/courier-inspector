@@ -1,5 +1,7 @@
 //! `courier-record`: writes recordings for the Courier Inspector.
 
+// A build without a command uses only a part of the module.
+#[cfg_attr(not(any(feature = "sim", feature = "live")), allow(dead_code))]
 mod args;
 
 use args::Args;
