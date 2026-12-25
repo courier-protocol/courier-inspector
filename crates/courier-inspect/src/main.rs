@@ -4,8 +4,8 @@
 
 mod view;
 
-use courier_capture::{keylog, read_all, Event, Next, Reader};
-use courier_decode::{decode, escape, Decoded, Filter, Input, Item, Options, Stream};
+use courier_capture::{keylog, read_all, Clock, Event, Next, Reader};
+use courier_decode::{decode, escape, utc, Decoded, Dir, Filter, Input, Item, Options, Stream};
 use std::fs::File;
 use std::io::{BufReader, Write};
 use std::process::ExitCode;
@@ -15,12 +15,26 @@ const HELP: &str = "\
 courier-inspect: shows recordings of Courier gateways and servers
 
   courier-inspect summary FILE... [--keys KEYLOG]
-  courier-inspect list    FILE... [--keys KEYLOG] [--filter EXPR] [--limit N] [--json]
+  courier-inspect list    FILE... [--keys KEYLOG] [--filter EXPR] [--limit N] [--json] [--utc]
   courier-inspect show    FILE... [--keys KEYLOG] ID [--json]
   courier-inspect follow  FILE    [--keys KEYLOG] [--filter EXPR]
   courier-inspect view    FILE... [--keys KEYLOG] [--port N]
 
-This version shows records without decoded content.
+summary  sources, servers, devices, messages and problems
+list     one line per item. TIME is in seconds after the first item, --utc prints dates
+show     one item with all fields. ID is the number in the first column of list
+follow   the items of a file that a node still writes, until its end record or Ctrl-C
+view     the local viewer in a browser
+
+FILE is a recording of courier-record. Several files give one timeline.
+KEYLOG is the key log of a test server. Without it the content of protected messages stays
+encrypted, and the program says so.
+
+EXPR has terms separated by spaces. All must match. A leading - negates a term.
+  kind=K  src=N  conn=N  dir=up|down  eid=HEX  server=NAME  device=HEX  msg=HEX
+  is:error|decrypted|nokey|plain|incomplete|redacted|cut  t>=S  t<=S  other text
+
+Exit status: 0 success, 1 a file cannot be read, 2 wrong arguments.
 ";
 const COLUMNS: &str = "    ID      TIME  SRC CONN DIR   KIND              LEN  SUMMARY";
 const POLL: Duration = Duration::from_millis(200);
@@ -52,6 +66,7 @@ struct Args {
     limit: Option<usize>,
     port: Option<u16>,
     json: bool,
+    utc: bool,
 }
 
 impl Args {
@@ -66,20 +81,27 @@ impl Args {
             if !allowed.contains(&a.as_str()) {
                 return Err(Usage(format!("unknown option {}", escape(a))));
             }
-            if a == "--json" {
-                out.json = true;
-                continue;
-            }
-            let v = args.next().ok_or(Usage(format!("{a} needs a value")))?;
-            let wrong = |_| Usage(format!("{a}: wrong value"));
             match a.as_str() {
-                "--keys" => out.keys = Some(v.clone()),
-                "--filter" => out.filter = Some(v.clone()),
-                "--limit" => out.limit = Some(v.parse().map_err(wrong)?),
-                _ => out.port = Some(v.parse().map_err(wrong)?),
+                "--json" => out.json = true,
+                "--utc" => out.utc = true,
+                _ => {
+                    let v = args.next().ok_or(Usage(format!("{a} needs a value")))?;
+                    out.value(a, v)?;
+                }
             }
         }
         Ok(out)
+    }
+
+    fn value(&mut self, option: &str, v: &str) -> Result<(), Failure> {
+        let wrong = |_| Usage(format!("{option}: wrong value"));
+        match option {
+            "--keys" => self.keys = Some(v.into()),
+            "--filter" => self.filter = Some(v.into()),
+            "--limit" => self.limit = Some(v.parse().map_err(wrong)?),
+            _ => self.port = Some(v.parse().map_err(wrong)?),
+        }
+        Ok(())
     }
 
     fn filter(&self) -> Result<Filter, Failure> {
@@ -161,17 +183,25 @@ fn run(args: &[String]) -> Result<(), Failure> {
             write!(out, "{}", d.summary_text())?;
         }
         "list" => {
-            let a = Args::parse(&["--keys", "--filter", "--limit", "--json"], rest)?;
+            let a = Args::parse(&["--keys", "--filter", "--limit", "--json", "--utc"], rest)?;
             let filter = a.filter()?;
             let d = a.decode()?;
             let t0 = d.summary.t_first_ms;
-            if !a.json {
+            let unix = |s: &courier_decode::Source| matches!(s.header.clock, Clock::Unix { .. });
+            if a.utc && !d.sources.iter().all(unix) {
+                return Err(Usage("--utc: a simulation has no date".into()));
+            }
+            if a.utc && !a.json {
+                writeln!(out, "    ID TIME                     {}", &COLUMNS[17..])?;
+            } else if !a.json {
                 writeln!(out, "{COLUMNS}")?;
             }
             let items = d.items.iter().filter(|i| filter.matches(i, t0));
             for i in items.take(a.limit.unwrap_or(usize::MAX)) {
                 if a.json {
                     writeln!(out, "{}", i.to_json(false))?;
+                } else if a.utc {
+                    writeln!(out, "{}", i.row_at(&utc(i.t_ms)))?;
                 } else {
                     writeln!(out, "{}", i.row(t0))?;
                 }
@@ -186,7 +216,7 @@ fn run(args: &[String]) -> Result<(), Failure> {
             if a.json {
                 writeln!(out, "{}", item.to_json(true))?;
             } else {
-                show(&mut out, item, d.summary.t_first_ms)?;
+                show(&mut out, item, &d)?;
             }
         }
         "follow" => follow(&mut out, &Args::parse(&["--keys", "--filter"], rest)?)?,
@@ -199,16 +229,43 @@ fn run(args: &[String]) -> Result<(), Failure> {
     Ok(())
 }
 
-fn show(out: &mut impl Write, item: &Item, t0: u64) -> std::io::Result<()> {
+fn show(out: &mut impl Write, item: &Item, d: &Decoded) -> std::io::Result<()> {
     fn node(out: &mut impl Write, n: &courier_decode::Node, level: usize) -> std::io::Result<()> {
-        write!(out, "{:1$}{2}", "", 2 * level, n.label)?;
-        for text in [&n.value, &n.hex].into_iter().flatten() {
-            write!(out, "  {text}")?;
-        }
-        writeln!(out)?;
+        let label = format!("{:1$}{2}", "", 2 * level, n.label);
+        let text = [&n.value, &n.hex].into_iter().flatten();
+        let text: Vec<&str> = text.map(String::as_str).collect();
+        writeln!(
+            out,
+            "{}",
+            format!("{label:<28} {}", text.join("  ")).trim_end()
+        )?;
         n.children.iter().try_for_each(|c| node(out, c, level + 1))
     }
-    writeln!(out, "{}", item.row(t0).trim_start())?;
+    let ms = item.t_ms.saturating_sub(d.summary.t_first_ms);
+    let source = &d.sources[item.src];
+    write!(out, "#{}  {}.{:03} s", item.id, ms / 1000, ms % 1000)?;
+    if matches!(source.header.clock, Clock::Unix { .. }) {
+        write!(out, "  {}", utc(item.t_ms))?;
+    }
+    let name = escape(&source.header.node);
+    write!(out, "  source {} ({name}), line {}", item.src, item.line)?;
+    if let Some(c) = item.conn {
+        write!(out, "  connection {c}")?;
+    }
+    match item.dir {
+        Some(Dir::Up) => write!(out, "  from the device")?,
+        Some(Dir::Down) => write!(out, "  to the device")?,
+        None => {}
+    }
+    writeln!(out, "\n{}: {}", item.kind, item.summary)?;
+    if !item.flags.is_empty() {
+        writeln!(out, "flags: {}", item.flags.join(", "))?;
+    }
+    if !item.links.is_empty() {
+        let links = item.links.iter().map(|l| format!("{} #{}", l.rel, l.id));
+        writeln!(out, "links: {}", links.collect::<Vec<_>>().join(", "))?;
+    }
+    writeln!(out)?;
     node(out, &item.tree, 0)
 }
 
@@ -222,6 +279,8 @@ fn follow(out: &mut impl Write, a: &Args) -> Result<(), Failure> {
     let mut reader = Reader::new(BufReader::new(open(path)?)).map_err(failed)?;
     let mut stream = Stream::new(path, reader.header());
     stream.add_keys(a.keys()?);
+    let size = |path: &String| std::fs::metadata(path).map(|m| m.len()).ok();
+    let mut key_size = a.keys.as_ref().and_then(size);
     let mut t0 = None;
     writeln!(out, "{COLUMNS}")?;
     loop {
@@ -242,6 +301,12 @@ fn follow(out: &mut impl Write, a: &Args) -> Result<(), Failure> {
             Next::End { .. } => {
                 out.flush()?;
                 std::thread::sleep(POLL);
+                // The server adds a line for each handshake. The decoder ignores known lines.
+                let now = a.keys.as_ref().and_then(size);
+                if let (Some(path), true) = (&a.keys, now != key_size) {
+                    key_size = now;
+                    stream.add_keys(keylog::read(BufReader::new(open(path)?))?.entries);
+                }
             }
         }
     }
