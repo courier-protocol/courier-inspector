@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Courier Inspector</title>
+<link rel="stylesheet" href="style.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<header>
+  <div class="bar">
+    <h1>Courier Inspector</h1>
+    <span id="facts" class="muted">loading</span>
+    <strong id="secret" class="badge" hidden>decrypted content</strong>
+  </div>
+  <details id="about">
+    <summary>Sources and summary <span id="problem-count"></span></summary>
+    <div id="summary"></div>
+  </details>
+</header>
+<form id="filter-form" role="search" autocomplete="off">
+  <label for="filter">Filter</label>
+  <input id="filter" type="text" spellcheck="false" autocapitalize="off"
+    placeholder="kind=message conn=1 text ( / )">
+  <button type="submit">Apply</button>
+  <span class="terms">
+    <button type="button" data-term="is:error" aria-pressed="false">is:error</button>
+    <button type="button" data-term="kind=message" aria-pressed="false">kind=message</button>
+    <button type="button" data-term="dir=up" aria-pressed="false">dir=up</button>
+    <button type="button" data-term="dir=down" aria-pressed="false">dir=down</button>
+    <button type="button" id="clear">Clear</button>
+  </span>
+  <span id="count" class="muted" role="status"></span>
+  <p id="error" role="alert" hidden></p>
+</form>
+<main>
+  <section id="timeline" aria-label="Timeline">
+    <table role="grid" aria-label="Items of the recording">
+      <thead>
+        <tr>
+          <th class="c-mark"><span class="sr">mark</span></th>
+          <th class="c-id num">ID</th>
+          <th class="num">time s</th>
+          <th class="c-delta num">delta</th>
+          <th class="c-src num">src</th>
+          <th class="num">conn</th>
+          <th>dir</th>
+          <th>kind</th>
+          <th class="c-len num">len</th>
+          <th class="c-summary">summary</th>
+        </tr>
+      </thead>
+      <tbody id="rows"></tbody>
+    </table>
+    <p id="empty" class="muted" hidden></p>
+    <button type="button" id="more" hidden>Load more rows</button>
+  </section>
+  <section id="detail" aria-label="Detail">
+    <p class="muted">Select a row. Arrow keys move the selection, Enter goes to the detail,
+      Escape goes back, / goes to the filter.</p>
+  </section>
+</main>
+</body>
+</html>

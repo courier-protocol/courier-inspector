@@ -11,6 +11,8 @@ publish.workspace = true
 courier-capture.workspace = true
 courier-decode.workspace = true
 serde_json.workspace = true
+# Random token of the viewer. It is already in the tree of the core.
+getrandom = "0.2"
 
 [lints]
 workspace = true

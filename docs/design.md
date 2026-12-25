@@ -839,7 +839,7 @@ Resources below `/<token>/`:
 |------|---------|
 | `/` | `index.html`, compiled into the program |
 | `app.js`, `style.css` | Compiled into the program |
-| `api/summary` | Summary object (9.4) |
+| `api/summary` | `version`, `sources` and `summary` of 9.4, and `total`, the number of items |
 | `api/items?filter=EXPR&after=ID&limit=N` | Rows that match, at most `limit` (default 500, at most 2000), after the item `after` |
 | `api/item?id=ID` | One item with its tree |
 
@@ -862,8 +862,9 @@ page works without Internet access.
   and a text label, not only a colour. The table loads 500 rows and loads
   the next 500 when the user scrolls to its end.
 - **Detail** on the right: the tree of the selected item, built from
-  `details` elements. Each node shows label and value. A node with bytes
-  shows them as hex with an offset column. Links to other items are
+  `details` elements. Each node shows label and value. A node with more than 16
+  bytes shows them as hex with an offset column, 8 bytes per line on a
+  narrow screen. Links to other items are
   buttons that select the item.
 - **Header**: sources, clock, number of items, the facts of `summary`, and
   the warning "decrypted content" when keys are loaded.
