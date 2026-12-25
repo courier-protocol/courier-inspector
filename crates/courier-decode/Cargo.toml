@@ -9,6 +9,8 @@ publish.workspace = true
 
 [dependencies]
 courier-capture.workspace = true
+courier-core = { workspace = true, features = ["alloc", "fw-update"] }
+courier-security.workspace = true
 serde_json.workspace = true
 
 [lints]

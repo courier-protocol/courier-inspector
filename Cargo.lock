@@ -591,6 +591,8 @@ name = "courier-decode"
 version = "0.1.0"
 dependencies = [
  "courier-capture",
+ "courier-core",
+ "courier-security",
  "serde_json",
 ]
 

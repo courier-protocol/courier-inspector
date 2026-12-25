@@ -1,17 +1,49 @@
 //! Decoder of the Courier Inspector. It turns the records of one or more recordings into items:
-//! the rows of one timeline.
+//! the rows of one timeline. `docs/design.md`, Section 5, describes the layers.
 //!
-//! State: skeleton. Each record gives one item without decoded content. `docs/design.md`,
-//! Section 5, describes the layers that follow.
+//! Three steps: [`split`] follows the connections and puts messages together, [`know`] collects
+//! the facts that connect the items and decrypts with the key log, [`render`] writes the items.
+//! The parsers and the cryptography are those of the Courier core.
+//!
+//! Where this crate states more than the design:
+//!
+//! - A protected message without plaintext has the flag `nokey`, also without a key log. It has
+//!   the flag `error` only if a key log is present and no key verifies it.
+//! - The tables of `kid` values start with 128 indexes. At the first message that no table
+//!   knows they grow to 4096 indexes, if the key log has at most 64 context sets.
+//! - The decoder uses at most 8192 context sets and computes at most 2,097,152 EIDs.
+//! - The trees of all items have at most [`MAX_ALL_NODES`] nodes. The filter terms `eid=`,
+//!   `device=`, `msg=` and `server=` search the tree, so they miss a message of a sync body
+//!   beyond a limit of the trees.
+//! - EIDs are compared by their first 6 bytes, the form of Profile L.
+//! - The end of a connection without a request of the gateway has two causes: the device or a
+//!   loss of the link. A recording does not show which one.
+//! - No limit exists for the run time. A crafted file at the limits of the reader needed 144 s
+//!   and 1.9 GB of memory in a release build on a busy computer.
+//!
+//! The input is untrusted. The bytes of the key log, a content key and a claim code never enter
+//! an item.
 #![forbid(unsafe_code)]
 
+mod filter;
+mod keys;
+mod know;
+mod message;
+mod render;
 mod shape;
+mod split;
+mod text;
 
+pub use filter::Filter;
 pub use shape::check_shape;
+pub use text::{escape, utc};
 
 use courier_capture::keylog::Entry;
-use courier_capture::{Clock, Event, Header, Record, Recording, Request, Response, Role};
+use courier_capture::{Clock, Header, Record, Recording, Role};
+use know::Know;
+use render::{render, Tally};
 use serde_json::{json, Value};
+use split::{Raw, Splitter};
 
 /// Version of the JSON output.
 pub const VERSION: u32 = 1;
@@ -20,6 +52,8 @@ pub const MAX_SUMMARY: usize = 200;
 /// Most levels and nodes of the tree of an item.
 pub const MAX_DEPTH: usize = 6;
 pub const MAX_NODES: usize = 2000;
+/// Most nodes of all items of [`decode`]. Later items have a tree without details.
+pub const MAX_ALL_NODES: usize = 4_000_000;
 
 pub struct Input {
     /// Name of the file, for the output.
@@ -88,7 +122,7 @@ pub struct Summary {
     pub messages_decrypted: u64,
     pub messages_nokey: u64,
     pub messages_plain: u64,
-    /// Identifiers of the items with the flag `error`, at most 20.
+    /// Identifiers of the first items with the flag `error`, at most 20.
     pub problems: Vec<usize>,
 }
 
@@ -182,44 +216,59 @@ pub struct Decoded {
     pub items: Vec<Item>,
 }
 
-/// Makes a string from a file safe for a terminal and a page: characters outside printable
-/// ASCII become `\u{..}`.
-pub fn escape(text: &str) -> String {
-    let mut out = String::new();
-    for c in text.chars() {
-        if c == ' ' || c.is_ascii_graphic() {
-            out.push(c);
-        } else {
-            out.extend(c.escape_unicode());
-        }
-    }
-    out
-}
-
-/// Time of the clock that all files of a merge share.
-fn time(header: &Header, t: u64) -> u64 {
-    match header.clock {
-        Clock::Unix { start_ms } => start_ms.saturating_add(t),
-        Clock::Sim => t,
-    }
-}
-
 /// Decodes complete recordings. Fails only if the clocks of the inputs differ.
 pub fn decode(inputs: Vec<Input>, options: Options) -> Result<Decoded, DecodeError> {
     let sim = |i: &Input| i.recording.header.clock == Clock::Sim;
     if inputs.iter().any(sim) && !inputs.iter().all(sim) {
         return Err(DecodeError::Clocks);
     }
+    let mut know = Know::new(inputs.len());
+    know.keys.add(options.keys);
     let mut sources = Vec::new();
-    let mut items = Vec::new();
+    let mut raws: Vec<Raw> = Vec::new();
     for (src, input) in inputs.into_iter().enumerate() {
         let r = input.recording;
-        for (line, record) in &r.records {
-            items.push(item(src, &r.header, *line, record));
+        let mut split = Splitter::new(src, &r.header);
+        let count = r.records.len();
+        let first = raws.len();
+        let mut last = 1;
+        for (line, record) in r.records {
+            raws.extend(split.push(line, record));
+            last = line;
         }
+        let t = raws[first..].iter().map(|r| r.t_ms).max();
+        let t = t.unwrap_or(match r.header.clock {
+            Clock::Unix { start_ms } => start_ms,
+            Clock::Sim => 0,
+        });
+        let mut note = |text: &str| raws.push(split.note(last, t, text.into()));
+        if r.cut {
+            note("the last line of the file is cut");
+        }
+        if r.truncated {
+            note("the file is above the limits of the reader, the rest is missing");
+        } else if !r.closed {
+            note("the file ends without an end record");
+        }
+        if r.bad_lines > 0 {
+            note(&format!(
+                "{} in the file",
+                text::count(r.bad_lines as usize, "bad line")
+            ));
+        }
+        if src == 0 && know.keys.truncated {
+            let sets = keys::MAX_SETS;
+            note(&format!(
+                "the key log has more than {sets} context sets, the rest is not used"
+            ));
+        }
+        let parts = split.parts.drain(..);
+        know.message_of
+            .extend(parts.map(|(frame, message)| ((src, frame), message)));
+        know.ids[src] = vec![0; raws.len() - first];
         sources.push(Source {
             name: escape(&input.name),
-            records: r.records.len(),
+            records: count,
             header: r.header,
             closed: r.closed,
             cut: r.cut,
@@ -228,15 +277,35 @@ pub fn decode(inputs: Vec<Input>, options: Options) -> Result<Decoded, DecodeErr
         });
     }
     // The sort is stable: items of the same time keep the order of the files and lines.
-    items.sort_by_key(|i| i.t_ms);
-    for (id, item) in items.iter_mut().enumerate() {
-        item.id = id;
+    raws.sort_by_key(|r| r.t_ms);
+    for (id, r) in raws.iter().enumerate() {
+        know.ids[r.src][r.seq] = id;
+    }
+    for (id, r) in raws.iter().enumerate() {
+        know.learn(r, id);
+    }
+    for (id, r) in raws.iter().enumerate() {
+        know.learn_responses(r, id);
+    }
+    know.keys.complete_eids();
+
+    let mut tally = Tally::default();
+    let (first, last) = (raws.first(), raws.last());
+    let times = (first.map_or(0, |r| r.t_ms), last.map_or(0, |r| r.t_ms));
+    let mut nodes = 0;
+    let mut items = Vec::with_capacity(raws.len());
+    for (id, raw) in raws.into_iter().enumerate() {
+        let mut item = render(&know, &mut tally, &raw, id);
+        nodes += item.tree.limit();
+        if nodes > MAX_ALL_NODES {
+            item.tree = Node::new(item.kind).value("no details: the recordings are too large");
+        }
+        items.push(item);
     }
     let summary = Summary {
-        t_first_ms: items.first().map_or(0, |i| i.t_ms),
-        t_last_ms: items.last().map_or(0, |i| i.t_ms),
-        keys: options.keys.len(),
-        ..Summary::default()
+        t_first_ms: times.0,
+        t_last_ms: times.1,
+        ..tally.summary(know.keys.sets.len())
     };
     Ok(Decoded {
         sources,
@@ -245,89 +314,44 @@ pub fn decode(inputs: Vec<Input>, options: Options) -> Result<Decoded, DecodeErr
     })
 }
 
-/// The item of a record, without decoded content.
-fn item(src: usize, header: &Header, line: u64, record: &Record) -> Item {
-    use Dir::{Down, Up};
-    let mut server = None;
-    let (kind, dir, conn, len) = match &record.event {
-        Event::Adv { data, .. } => ("adv", Some(Up), None, Some(data.len)),
-        Event::Connect { .. } => ("connect", None, None, None),
-        Event::Connected { conn, .. } => ("connected", None, Some(*conn), None),
-        Event::ConnectFailed { .. } => ("connect-failed", None, None, None),
-        Event::Mtu { conn, .. } => ("mtu", None, Some(*conn), None),
-        Event::Rx { conn, frame } => ("frame", Some(Up), Some(*conn), Some(frame.len)),
-        Event::Tx { conn, frame } => ("frame", Some(Down), Some(*conn), Some(frame.len)),
-        Event::Disconnect { conn } => ("disconnect", None, Some(*conn), None),
-        Event::Disconnected { conn } => ("disconnected", None, Some(*conn), None),
-        Event::Online { .. } => ("online", None, None, None),
-        Event::PrepareOffline { .. } => ("prepare-offline", None, None, None),
-        Event::Request { name, request, .. } => {
-            server = Some(escape(name));
-            let len = match request {
-                Request::Sync { body } => Some(body.len),
-                _ => None,
-            };
-            ("request", None, None, len)
-        }
-        Event::Response { result, .. } => {
-            let len = match result {
-                Ok(Response::Consent { body } | Response::Sync { body }) => Some(body.len),
-                Ok(Response::Blob { size }) => Some(*size),
-                Err(_) => None,
-            };
-            ("response", None, None, len)
-        }
-        Event::Sync { body, .. } => ("sync", None, None, Some(body.len)),
-        Event::Mark { .. } => ("mark", None, None, None),
-        Event::End { .. } => ("end", None, None, None),
-    };
-    Item {
-        id: 0,
-        src,
-        line,
-        t_ms: time(header, record.t),
-        kind,
-        dir,
-        conn,
-        eid: None,
-        server,
-        device: None,
-        msg_id: None,
-        len,
-        flags: Vec::new(),
-        summary: kind.into(),
-        links: Vec::new(),
-        tree: Node {
-            label: kind.into(),
-            ..Node::default()
-        },
-    }
-}
-
-/// Decoder of one growing file, for `follow`.
+/// Decoder of one growing file, for `follow`. An item can refer only to earlier items. The
+/// decoder keeps the messages of the file in memory.
 pub struct Stream {
-    header: Header,
-    next: usize,
-    keys: Vec<Entry>,
+    split: Splitter,
+    know: Know,
+    tally: Tally,
 }
 
 impl Stream {
     pub fn new(_name: &str, header: &Header) -> Stream {
         Stream {
-            header: header.clone(),
-            next: 0,
-            keys: Vec::new(),
+            split: Splitter::new(0, header),
+            know: Know::new(1),
+            tally: Tally::default(),
         }
     }
+    /// Adds keys for the records that follow. Known keys have no effect.
     pub fn add_keys(&mut self, keys: Vec<Entry>) {
-        self.keys.extend(keys);
+        self.know.keys.add(keys);
     }
     /// Items of this record: the record itself and, for a last segment, the message.
     pub fn push(&mut self, line: u64, record: Record) -> Vec<Item> {
-        let mut item = item(0, &self.header, line, &record);
-        item.id = self.next;
-        self.next += 1;
-        vec![item]
+        let raws = self.split.push(line, record);
+        let parts = self.split.parts.drain(..);
+        let know = &mut self.know;
+        know.message_of
+            .extend(parts.map(|(frame, message)| ((0, frame), message)));
+        know.ids[0].extend(raws.iter().map(|r| r.seq));
+        raws.iter().for_each(|r| know.learn(r, r.seq));
+        raws.iter().for_each(|r| know.learn_responses(r, r.seq));
+        know.keys.complete_eids();
+        let mut items = Vec::new();
+        for r in &raws {
+            let mut item = render(know, &mut self.tally, r, r.seq);
+            item.tree.limit();
+            items.push(item);
+        }
+        items
     }
 }
 
@@ -370,8 +394,14 @@ impl Item {
         v
     }
 
-    /// The columns of `list`.
+    /// The columns of `list`, with the time in seconds after `t0_ms`.
     pub fn row(&self, t0_ms: u64) -> String {
+        let ms = self.t_ms.saturating_sub(t0_ms);
+        self.row_at(&format!("{}.{:03}", ms / 1000, ms % 1000))
+    }
+
+    /// The columns of `list` with this text as the time.
+    pub fn row_at(&self, time: &str) -> String {
         let text = |v: Option<u64>| v.map_or("-".into(), |v| v.to_string());
         let dir = match self.dir {
             Some(Dir::Up) => "up",
@@ -379,9 +409,9 @@ impl Item {
             None => "-",
         };
         format!(
-            "{:>6} {:>9.3} {:>4} {:>4} {:5} {:15} {:>5}  {}",
+            "{:>6} {:>9} {:>4} {:>4} {:5} {:15} {:>5}  {}",
             self.id,
-            self.t_ms.saturating_sub(t0_ms) as f64 / 1000.0,
+            time,
             self.src,
             text(self.conn),
             dir,
@@ -436,12 +466,78 @@ impl Decoded {
             }
             out.push('\n');
         }
-        out + &format!(
-            "items    {}\nkeys     {}\n",
-            self.items.len(),
-            self.summary.keys
-        )
+        let f = &self.summary;
+        let plural = text::count;
+        let time = |ms: u64| match self.sources.first().map(|s| s.header.clock) {
+            Some(Clock::Unix { .. }) => utc(ms),
+            _ => text::seconds(ms),
+        };
+        let clock = match self.sources.first().map(|s| s.header.clock) {
+            Some(Clock::Unix { .. }) => "unix",
+            _ => "sim",
+        };
+        out += &format!(
+            "clock      {clock}, {} to {}\nkeys       {}\n",
+            time(f.t_first_ms),
+            time(f.t_last_ms),
+            plural(f.keys, "context set")
+        );
+        let mut label = "servers";
+        for s in &f.servers {
+            out += &format!(
+                "{label:<10} {}  consent {}, {}, {} failed\n",
+                s.name,
+                s.consent,
+                plural(s.syncs as usize, "sync request"),
+                s.failed
+            );
+            label = "";
+        }
+        label = "devices";
+        for d in &f.devices_with_keys {
+            out += &format!(
+                "{label:<10} kid_I {}, {}, {}\n",
+                d.kid_i,
+                plural(d.eids as usize, "EID"),
+                count_addresses(d.addresses)
+            );
+            label = "";
+        }
+        out += &format!(
+            "{label:<10} {} without a known device\n",
+            plural(f.eids_without_keys as usize, "EID")
+        );
+        out += &format!(
+            "sessions   {}, {}\n",
+            plural(f.connections as usize, "connection"),
+            plural(f.failed_attempts as usize, "failed attempt")
+        );
+        out += &format!(
+            "messages   {} from devices, {} to devices; {} decrypted, {} encrypted without a key, \
+             {} not protected\n",
+            f.messages_up,
+            f.messages_down,
+            f.messages_decrypted,
+            f.messages_nokey,
+            f.messages_plain
+        );
+        if f.keys == 0 && f.messages_nokey > 0 {
+            out += "           The content of protected messages is encrypted. Only a key log opens it.\n";
+        }
+        let problems = self.items.iter().filter(|i| i.flags.contains(&"error"));
+        out += &format!("problems   {}\n", problems.count());
+        for p in f.problems.iter().filter_map(|p| self.items.get(*p)) {
+            let conn = p
+                .conn
+                .map_or(String::new(), |c| format!("connection {c}: "));
+            out += &format!("  #{}  {conn}{}\n", p.id, p.summary);
+        }
+        out
     }
+}
+
+fn count_addresses(n: u64) -> String {
+    format!("{n} address{}", if n == 1 { "" } else { "es" })
 }
 
 impl Source {
@@ -496,30 +592,5 @@ impl Summary {
             },
             "problems": self.problems,
         })
-    }
-}
-
-/// Filter expression of Section 6.2. The skeleton knows only substrings of the summary.
-pub struct Filter(Vec<String>);
-
-impl std::str::FromStr for Filter {
-    type Err = String;
-    fn from_str(text: &str) -> Result<Filter, String> {
-        let words = text.split_whitespace().map(str::to_ascii_lowercase);
-        let words: Vec<String> = words.collect();
-        match words
-            .iter()
-            .find(|w| w.starts_with('-') || w.contains(['=', ':']))
-        {
-            Some(w) => Err(format!("this version has no filter term {}", escape(w))),
-            None => Ok(Filter(words)),
-        }
-    }
-}
-
-impl Filter {
-    pub fn matches(&self, item: &Item, _t0_ms: u64) -> bool {
-        let summary = item.summary.to_ascii_lowercase();
-        self.0.iter().all(|w| summary.contains(w))
     }
 }
