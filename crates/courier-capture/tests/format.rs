@@ -40,7 +40,7 @@ fn all_events() -> Vec<Event> {
     let addr = [1, 2, 3, 0xaa, 0xbb, 0xff];
     let blob = [7; 16];
     let req = |request| Event::Request {
-        id: u64::MAX,
+        id: MAX_NUMBER,
         name: "iot.example.com".into(),
         request,
     };
@@ -76,7 +76,7 @@ fn all_events() -> Vec<Event> {
             frame: b(MAX_FRAME),
         },
         Event::Tx {
-            conn: u64::MAX,
+            conn: MAX_NUMBER,
             frame: b(1),
         },
         Event::Disconnect { conn: 1 },
@@ -434,4 +434,19 @@ mod private_files {
         assert_eq!(log.entries, [entry(0), entry(1), entry(2)]);
         assert_eq!(log.bad_lines, 0);
     }
+}
+
+/// The viewer reads numbers as floating point values. A larger one would change there.
+#[test]
+fn numbers_above_the_limit() {
+    let header = r#"{"courier-recording":1,"role":"gateway","clock":"sim","node":"","tool":""}"#;
+    let read = |t: u64, conn: u64| {
+        let line = format!(r#"{{"t":{t},"k":"disconnect","conn":{conn}}}"#);
+        let r = read_all(format!("{header}\n{line}\n").as_bytes()).unwrap();
+        (r.records.len(), r.bad_lines)
+    };
+    assert_eq!(read(MAX_NUMBER, MAX_NUMBER), (1, 0));
+    assert_eq!(read(1, MAX_NUMBER + 1), (0, 1));
+    assert_eq!(read(1, u64::MAX), (0, 1));
+    assert_eq!(read(MAX_NUMBER + 1, 1), (0, 1));
 }

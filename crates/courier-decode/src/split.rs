@@ -2,7 +2,7 @@
 //! connections (layer 2) and puts the messages together (layer 4).
 
 use crate::Dir;
-use courier_capture::{Clock, Event, Header, Record, Request};
+use courier_capture::{Clock, Event, Header, Record, Request, MAX_NUMBER};
 use courier_core::adv::{self, AdvPayload, Profile};
 use courier_core::cbor::Info;
 use courier_core::consts::{ENTRY_INFO, MSG_MAX};
@@ -191,7 +191,7 @@ impl Splitter {
 
     /// The items of a record: the record, then the messages that it completes or ends.
     pub fn push(&mut self, line: u64, record: Record) -> Vec<Raw> {
-        let t_ms = self.start_ms.saturating_add(record.t);
+        let t_ms = self.start_ms.saturating_add(record.t).min(MAX_NUMBER);
         let seq = self.next;
         let mut extra = Extra::None;
         let mut messages = Vec::new();

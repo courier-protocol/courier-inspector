@@ -4,7 +4,7 @@ use crate::lines::{Line, Lines};
 use crate::{
     hex, Bytes, Clock, EndReason, Event, Failure, Header, Record, Request, Response, Role,
     FAILURES, MAX_ADV, MAX_BAD_LINES, MAX_BODY, MAX_FILE, MAX_FRAME, MAX_LINE, MAX_MARK, MAX_NAME,
-    MAX_NODE, MAX_RECORDS, VERSION,
+    MAX_NODE, MAX_NUMBER, MAX_RECORDS, VERSION,
 };
 use serde_json::{Map, Value};
 use std::io::{self, BufRead};
@@ -181,7 +181,7 @@ impl Fields {
         }
     }
     fn uint(&self, key: &str) -> Option<u64> {
-        self.0.get(key)?.as_u64()
+        self.0.get(key)?.as_u64().filter(|n| *n <= MAX_NUMBER)
     }
     fn number<T: TryFrom<u64>>(&self, key: &str) -> Option<T> {
         self.uint(key)?.try_into().ok()

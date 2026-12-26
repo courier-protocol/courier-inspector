@@ -31,6 +31,10 @@ pub const MAX_LINE: usize = 266_240;
 pub const MAX_RECORDS: usize = 2_000_000;
 /// Most bytes that [`read_all`] reads.
 pub const MAX_FILE: u64 = 256 * 1024 * 1024;
+/// Largest value of a number, 2^53 - 1. A program that reads JSON numbers as floating point
+/// values, for example the page of the viewer, changes a larger one. The writer does not check
+/// it: `t` is a time, and the drivers of the core count connections and requests from 1.
+pub const MAX_NUMBER: u64 = (1 << 53) - 1;
 /// Most bad lines before the reader stops.
 pub const MAX_BAD_LINES: u32 = 1000;
 pub const DEFAULT_FILE_LIMIT: u64 = 64 * 1024 * 1024;
