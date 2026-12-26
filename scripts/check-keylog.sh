@@ -2,7 +2,8 @@
 # Checks that the key log writer is only in builds that ask for it.
 #
 # 1. No default feature set of this repository and no core program has the feature `keylog`.
-# 2. A release build with the feature fails.
+# 2. A release build with the feature fails, also if the environment switches the debug
+#    assertions on.
 # 3. The programs without the feature contain no code of the key log writer. The same search
 #    finds each name in a build with the feature, so a renamed function does not pass unnoticed.
 set -euo pipefail
@@ -33,10 +34,13 @@ found=$(features --package courier-record --features keylog | grep -E "$has_keyl
     fail "with the feature, the search finds: $found"
 
 echo "2. release build with the feature"
-if out=$(cargo build --release --package courier-record --features keylog 2>&1); then
-    fail "the release build with the feature keylog succeeded"
-fi
-grep -q 'the feature `keylog` is for test builds' <<<"$out" || fail "another error: $out"
+for assertions in false true; do
+    if out=$(CARGO_PROFILE_RELEASE_DEBUG_ASSERTIONS=$assertions \
+        cargo build --release --package courier-record --features keylog 2>&1); then
+        fail "the release build with the feature succeeded, debug assertions $assertions"
+    fi
+    grep -q 'the feature `keylog` is for test builds' <<<"$out" || fail "another error: $out"
+done
 
 echo "3. content of the programs"
 target=$(cargo metadata --no-deps --format-version 1 | sed 's/.*"target_directory":"\([^"]*\)".*/\1/')
