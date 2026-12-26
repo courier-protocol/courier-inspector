@@ -7,7 +7,7 @@ One file holds the events of one node, a gateway or a server.
 [design.md](design.md), Section 2, defines the format.
 
 Run all commands in the directory of this repository. The core must be in `../courier`, see the
-[README](../README.md#before-you-start).
+[README](../README.md#quick-start).
 
 ## From the simulator
 
@@ -43,8 +43,9 @@ The first lines of the output:
 ## From a test server and a gateway
 
 The commands `server` and `gateway` run the demo programs of the core with a recorder. They need
-the feature `live`. The [README](../README.md#your-own-gateway-and-test-server) has a complete
-run with a virtual device.
+the feature `live`. The section
+[Your own gateway and test server](#your-own-gateway-and-test-server) has a complete run with a
+virtual device.
 
 The server reads the files of `courier-setup` from `--dir` (default `target/demo`). It listens
 on `127.0.0.1:8443`. `--listen ADDR` changes the address. A line on its standard input goes to
@@ -124,3 +125,55 @@ times and complete protected messages. It can hold the position of the gateway, 
 switched location on. Treat it as personal data if the devices or the gateway belong to persons.
 Record on test sites. Delete the file after the diagnosis. The tool cannot remove identifiers
 from a recording.
+
+## Your own gateway and test server
+
+This run needs no Bluetooth. The demo gateway of the core has a virtual device in its process.
+`courier-setup` of the core creates the keys and certificates in `target/demo`:
+
+```
+cargo run --manifest-path ../courier/Cargo.toml -p courier-demo --bin courier-setup -- \
+    --dir target/demo
+mkdir -p target/rec
+```
+
+Terminal 1, the server on `127.0.0.1:8443`. The first build of `courier-record` with the feature
+`live` took three minutes on the same computer:
+
+```
+cargo run -p courier-record --features live -- server --record target/rec/srv.courier.jsonl
+```
+
+Wait until the server prints `iot.example.com on https://127.0.0.1:8443`. A gateway that starts
+before this line prints `request to a server: no trusted connection to the server`. In a run of
+20 s it did not send the request again. In that case, stop both programs and start again with
+new file names.
+
+Terminal 2, the gateway with the virtual device:
+
+```
+cargo run -p courier-record --features live -- gateway --record target/rec/gw.courier.jsonl \
+    --ca target/demo/ca.pem --resolve iot.example.com=127.0.0.1:8443 --allow-private \
+    --virtual-device target/demo
+```
+
+The gateway prints `device: response got reading 1` after a few seconds. Stop both programs
+with Ctrl-C. Then read the two files together:
+
+```
+cargo run -p courier-inspect -- summary target/rec/gw.courier.jsonl target/rec/srv.courier.jsonl
+```
+
+A part of the output of a run of 20 s:
+
+```
+servers    iot.example.com  consent ok, 5 sync requests, 0 failed
+devices    2 EIDs without a known device
+sessions   2 connections, 0 failed attempts
+messages   5 from devices, 5 to devices; 0 decrypted, 8 encrypted without a key, 2 not protected
+           The content of protected messages is encrypted. Only a key log opens it.
+problems   0
+```
+
+The programs do not write over a file. Use new file names for the next run.
+The other sections of this page have the options, also for a gateway with a radio.

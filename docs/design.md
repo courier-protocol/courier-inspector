@@ -414,8 +414,8 @@ What the key log does not hold:
 
 ## 4. Hooks in the core
 
-The inspector needs three changes of the core, on the branch
-`inspector-hooks`. They add 103 lines and remove 8, without the tests. No
+The inspector needs three changes of the core. They are part of the repository
+`courier`. They add 103 lines and remove 8, without the tests. No
 crate gets a new dependency. `courier-gateway` still does not depend on
 `courier-security`. `courier-security`, `courier-device`, `courier-core`,
 `courier-net` and `courier-demo` do not change.
@@ -1463,7 +1463,7 @@ Acceptance:
 
 **A2: hooks, observers, samples.** State: done.
 
-- The changes of Section 4 on the branch `inspector-hooks` of the core.
+- The changes of Section 4 in the core.
 - `courier-record` with `sim`, `server`, `gateway`, and
   `scripts/check-keylog.sh`.
 - `samples/sim/<scenario>/` for the seven scenarios, with `keys.txt`, and

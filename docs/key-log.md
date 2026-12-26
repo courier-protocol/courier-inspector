@@ -40,7 +40,7 @@ cargo run -p courier-record --features live,keylog -- server --record target/srv
 ```
 
 The server command needs the keys of `courier-setup`, see the
-[README](../README.md#your-own-gateway-and-test-server).
+[guide for recordings](recording.md#your-own-gateway-and-test-server).
 
 The program creates the file with mode 0600 and refuses an existing path. It prints this warning
 at the start and at the end:

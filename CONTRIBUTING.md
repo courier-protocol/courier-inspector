@@ -1,6 +1,6 @@
 # Contribute
 
-Put the core repository beside this one, see the [README](README.md#before-you-start).
+Put the core repository beside this one, see the [README](README.md#quick-start).
 
 Run these commands before a change goes to review. CI runs the same ones.
 
