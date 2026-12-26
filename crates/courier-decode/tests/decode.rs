@@ -344,6 +344,17 @@ fn filter_terms() {
     assert!(count(&format!("msg={}", &id[..6])) > count(&format!("msg={id} kind=message")));
     assert!(count(&format!("eid={}", i.eid.as_ref().unwrap().to_uppercase())) > 0);
     assert!(count(&format!("device={}", &i.device.as_ref().unwrap()[..4])) > 0);
+    // The two forms of an EID, and `EID_hs` as the summary of `message_1` prints it.
+    let i = of_kind(&d.items, "message").find(|i| i.summary.contains("message_1"));
+    let (_, full) = i.unwrap().summary.split_once("EID_hs ").unwrap();
+    assert_eq!(full.len(), 16);
+    assert!(count(&format!("eid={full} kind=message")) > 0);
+    assert!(count(&format!("eid={full} kind=adv")) > 0);
+    assert_eq!(
+        count(&format!("eid={full}")),
+        count(&format!("eid={}", &full[..12]))
+    );
+    assert_eq!(count(&format!("eid={full}00")), 0);
     assert!(count("server=iot.example.com kind=adv") > 0);
     assert_eq!(count("server=example.com"), 0);
     for bad in [
@@ -361,4 +372,66 @@ fn clocks_and_escapes() {
     let e = decode(vec![input(GW), other], Options::default()).err();
     assert_eq!(e, Some(DecodeError::Clocks));
     assert_eq!(escape("a b\u{1b}\u{202e}<"), "a b\\u{1b}\\u{202e}<");
+}
+
+/// Two recordings of one computer often have a request, its `sync` and its response in the same
+/// millisecond. The order of the files on the command line has no effect on the three.
+#[test]
+fn cause_before_effect_in_one_millisecond() {
+    for s in SCENARIOS {
+        for reverse in [false, true] {
+            let mut inputs: Vec<_> = files(s).iter().map(|f| input(f)).collect();
+            for (_, r) in inputs.iter_mut().flat_map(|i| &mut i.recording.records) {
+                r.t = 7;
+            }
+            if reverse {
+                inputs.reverse();
+            }
+            let d = decode(inputs, Options::default()).unwrap();
+            let mut exchanges = 0;
+            for sync in of_kind(&d.items, "sync") {
+                let same = sync.links.iter().filter(|l| l.rel == "same-bytes");
+                let same: Vec<_> = same.map(|l| &d.items[l.id]).collect();
+                let mut requests = same.iter().filter(|i| i.kind == "request");
+                // A request that the gateway sent again has no single cause.
+                let (Some(request), None) = (requests.next(), requests.next()) else {
+                    continue;
+                };
+                assert!(request.id < sync.id, "{s}: {} {}", request.id, sync.id);
+                let response = request.links.iter().find(|l| l.rel == "response");
+                assert!(response.is_some_and(|r| sync.id < r.id), "{s}: {}", sync.id);
+                exchanges += 1;
+            }
+            assert!(exchanges > 0 || s == "no-consent", "{s}");
+            for src in 0..d.sources.len() {
+                let lines: Vec<u64> = d
+                    .items
+                    .iter()
+                    .filter(|i| i.src == src)
+                    .map(|i| i.line)
+                    .collect();
+                assert!(lines.windows(2).all(|w| w[0] <= w[1]), "{s}");
+            }
+        }
+    }
+}
+
+/// Files whose exchanges contradict each other still give every item once.
+#[test]
+fn exchanges_without_a_possible_order() {
+    let mut inputs: Vec<_> = files("offline-gateway").iter().map(|f| input(f)).collect();
+    let count = inputs
+        .iter()
+        .map(|i| i.recording.records.len())
+        .sum::<usize>();
+    let ordered = decode(inputs, Options::default()).unwrap();
+    inputs = files("offline-gateway").iter().map(|f| input(f)).collect();
+    for i in &mut inputs {
+        i.recording.records.iter_mut().for_each(|(_, r)| r.t = 7);
+    }
+    inputs[1].recording.records.reverse();
+    let d = decode(inputs, Options::default()).unwrap();
+    assert_eq!(d.items.len(), ordered.items.len());
+    assert_eq!(d.sources.iter().map(|s| s.records).sum::<usize>(), count);
+    check_shape(&d.to_json()).unwrap();
 }

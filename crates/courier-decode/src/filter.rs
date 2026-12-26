@@ -111,12 +111,21 @@ impl Term {
                     "device" => &i.device,
                     _ => &i.msg_id,
                 };
+                // An EID has 6 bytes in the form of Profile L and 8 in full. Its first 6 bytes
+                // identify it in both.
+                let eid = *label == "EID";
+                let short = if eid && v.len() <= 16 {
+                    v.get(..12)
+                } else {
+                    None
+                };
+                let v = short.unwrap_or(v);
                 let found = |x: &Option<String>| x.as_ref().is_some_and(|x| x.starts_with(v));
                 // The node of an EID names its device in its text.
                 let device = format!("device {v}");
                 found(column)
                     || any(&i.tree, &|n| {
-                        (n.label == *label && found(&n.hex))
+                        ((n.label == *label || (eid && n.label == "EID_hs")) && found(&n.hex))
                             || (*label == "device"
                                 && n.label == "EID"
                                 && n.value.as_ref().is_some_and(|t| t.starts_with(&device)))
