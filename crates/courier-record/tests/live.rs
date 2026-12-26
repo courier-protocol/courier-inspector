@@ -4,7 +4,7 @@
 mod common;
 
 use common::{read, Dir};
-use courier_capture::{Clock, Event, Role, DEFAULT_FILE_LIMIT};
+use courier_capture::{Clock, Event, Request, Role, DEFAULT_FILE_LIMIT};
 use courier_core::Instant;
 use courier_demo::{files, gateway, server, virtual_device};
 use courier_gateway::{Config, Gateway};
@@ -81,6 +81,25 @@ async fn recordings_of_both_sides() {
     let syncs = s.records.iter();
     let syncs = syncs.filter(|(_, r)| matches!(r.event, Event::Sync { status: 200, .. }));
     assert!(syncs.count() >= 3);
+
+    // Both files have the clock of this computer: no `sync` is before its request.
+    let start = |r: &courier_capture::Recording| match r.header.clock {
+        Clock::Unix { start_ms } => start_ms,
+        Clock::Sim => panic!("a simulated clock"),
+    };
+    let mut pairs = 0;
+    for (_, sync) in &s.records {
+        let Event::Sync { body, .. } = &sync.event else {
+            continue;
+        };
+        let first = g.records.iter().find(
+            |(_, r)| matches!(&r.event, Event::Request { request: Request::Sync { body: b }, .. } if b == body),
+        );
+        let (_, request) = first.expect("the request of each sync");
+        assert!(start(&g) + request.t <= start(&s) + sync.t);
+        pairs += 1;
+    }
+    assert!(pairs >= 3);
 
     #[cfg(feature = "keylog")]
     {
