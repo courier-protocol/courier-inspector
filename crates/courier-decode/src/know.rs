@@ -109,7 +109,7 @@ fn messages(raw: &Raw, mut f: impl FnMut(&[u8], Dir)) {
 }
 
 /// The complete sync request and sync response of a record.
-fn bodies(event: &Event) -> (Option<&[u8]>, Option<&[u8]>) {
+pub(crate) fn bodies(event: &Event) -> (Option<&[u8]>, Option<&[u8]>) {
     let (request, response) = match event {
         Event::Request {
             request: Asks::Sync { body },

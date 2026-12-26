@@ -28,6 +28,7 @@
 mod filter;
 mod keys;
 mod know;
+mod merge;
 mod message;
 mod render;
 mod shape;
@@ -276,8 +277,7 @@ pub fn decode(inputs: Vec<Input>, options: Options) -> Result<Decoded, DecodeErr
             bad_lines: r.bad_lines,
         });
     }
-    // The sort is stable: items of the same time keep the order of the files and lines.
-    raws.sort_by_key(|r| r.t_ms);
+    let raws = merge::merge(raws, sources.len());
     for (id, r) in raws.iter().enumerate() {
         know.ids[r.src][r.seq] = id;
     }
