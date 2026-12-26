@@ -94,11 +94,17 @@ cargo run --manifest-path ../courier/Cargo.toml -p courier-demo --bin courier-se
 mkdir -p target/rec
 ```
 
-Terminal 1, the server on `127.0.0.1:8443`:
+Terminal 1, the server on `127.0.0.1:8443`. The first build of `courier-record` with the feature
+`live` took three minutes on the same computer:
 
 ```
 cargo run -p courier-record --features live -- server --record target/rec/srv.courier.jsonl
 ```
+
+Wait until the server prints `iot.example.com on https://127.0.0.1:8443`. A gateway that starts
+before this line prints `request to a server: no trusted connection to the server`. In a run of
+20 s it did not send the request again. In that case, stop both programs and start again with
+new file names.
 
 Terminal 2, the gateway with the virtual device:
 
@@ -142,7 +148,7 @@ cargo run -p courier-record --features live,keylog -- server \
     --record target/rec/srv2.courier.jsonl --keylog target/rec/keys.txt
 ```
 
-Terminal 2:
+Terminal 2, after the server printed its address:
 
 ```
 cargo run -p courier-record --features live -- gateway --record target/rec/gw2.courier.jsonl \
