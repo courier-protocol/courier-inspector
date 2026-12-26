@@ -254,7 +254,7 @@ fn lost_segments() {
         assert!(has(i, "error") && i.len == Some(627));
         assert!(i.links.iter().all(|l| l.rel == "segment"));
     }
-    assert_eq!(d.summary.failed_attempts, 2);
+    assert_eq!(d.summary.failed_attempts, 1);
 }
 
 /// The items of a growing file equal those of the complete file, except the links to later

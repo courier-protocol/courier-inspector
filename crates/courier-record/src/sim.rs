@@ -49,7 +49,7 @@ pub const SCENARIOS: [Scenario; 7] = [
     Scenario {
         name: "lossy-link",
         about: "Lost frames and failed connections",
-        seed: 9,
+        seed: 10,
         run: lossy_link,
     },
     Scenario {

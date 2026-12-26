@@ -190,11 +190,11 @@ fn follow_a_growing_file() {
         .unwrap();
     let mut out = BufReader::new(child.stdout.take().unwrap()).lines();
     let mut rows = Vec::new();
-    // The columns and the 9 items of the complete lines.
-    for _ in 0..10 {
+    // The columns and the 10 items of the complete lines.
+    for _ in 0..11 {
         rows.push(out.next().unwrap().unwrap());
     }
-    assert!(rows[9].ends_with("consent request, to iot.example.com"));
+    assert!(rows[10].ends_with("consent request, to iot.example.com"));
     // The program sees the end of the cut line and waits. It reads the key log before the rest.
     key_file.write_all(&key_text.as_bytes()[70..]).unwrap();
     std::thread::sleep(std::time::Duration::from_millis(600));

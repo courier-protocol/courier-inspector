@@ -741,20 +741,19 @@ The outputs in 6.1 to 6.3 come from the program and the samples in
 $ cd samples/sim/lossy-link
 $ courier-inspect summary gw-0.courier.jsonl srv-0.courier.jsonl --keys keys.txt
 sources
-  0  gw-0.courier.jsonl  gateway  gw-0  310 records  closed
+  0  gw-0.courier.jsonl  gateway  gw-0  160 records  closed
   1  srv-0.courier.jsonl  server  srv-0  10 records  closed, the server wrote a key log
-clock      sim, 1000.000 s to 2371.932 s
+clock      sim, 1000.000 s to 1493.770 s
 keys       1 context set
 servers    iot.example.com  consent ok, 7 sync requests, 0 failed
-devices    kid_I 289b0ee53e059afb, 3 EIDs, 2 addresses
+devices    kid_I 3d2c69104c320b4f, 2 EIDs, 1 address
            0 EIDs without a known device
-sessions   5 connections, 2 failed attempts
+sessions   5 connections, 1 failed attempt
 messages   5 from devices, 5 to devices; 8 decrypted, 0 encrypted without a key, 2 not protected
-problems   4
-  #48  address 40:00:00:00:00:01: no connection
-  #54  address 40:00:00:00:00:01: no connection
-  #64  connection 2: incomplete message of 627 bytes after 2 segments: a new message started
-  #157  connection 4: incomplete message of 627 bytes after 2 segments: the connection ended
+problems   3
+  #62  connection 2: incomplete message of 627 bytes after 2 segments: the connection ended
+  #83  connection 3: incomplete message of 627 bytes after 2 segments: a new message started
+  #168  address 40:00:00:00:00:01: no connection
 ```
 
 The list of problems has at most 20 entries. A problem is an item with the
@@ -769,22 +768,22 @@ log is loaded.
 $ cd samples/sim/first-contact
 $ courier-inspect list gw-0.courier.jsonl --keys keys.txt --filter 'conn=1'
     ID      TIME  SRC CONN DIR   KIND              LEN  SUMMARY
-     4     0.196    0    1 -     connected           -  address 40:00:00:00:00:01, ATT_MTU 247
-     5     0.219    0    1 up    frame              39  MSG first, num 0, entry 254, length 35
-     6     0.219    0    1 up    message            35  info: iot.example.com EID 0da3a26afa80, limit 512, blob
-     7     0.219    0    1 down  frame               2  ACK 0
-     9     0.222    0    1 up    frame              67  MSG first, num 1, entry 0, length 63
-    10     0.222    0    1 up    message            63  EDHOC message_1, C_I 00, EID_hs 0da3a26afa80d421
-    11     0.222    0    1 down  frame               2  ACK 1
-    12     0.222    0    1 up    frame               1  END
-    16     0.319    0    1 down  frame              60  MSG first, num 0, entry 0, length 56
-    17     0.319    0    1 down  message            56  EDHOC message_2, response to #10
+     5     0.478    0    1 -     connected           -  address 40:00:00:00:00:01, ATT_MTU 247
+     6     0.496    0    1 up    frame              39  MSG first, num 0, entry 254, length 35
+     7     0.496    0    1 up    message            35  info: iot.example.com EID 0da3a26afa80, limit 512, blob
+     8     0.496    0    1 down  frame               2  ACK 0
+    10     0.507    0    1 up    frame              67  MSG first, num 1, entry 0, length 63
+    11     0.507    0    1 up    message            63  EDHOC message_1, C_I 00, EID_hs 0da3a26afa80d421
+    12     0.507    0    1 down  frame               2  ACK 1
+    13     0.507    0    1 up    frame               1  END
+    17     0.655    0    1 down  frame              60  MSG first, num 0, entry 0, length 56
+    18     0.655    0    1 down  message            56  EDHOC message_2, response to #11
 ...
-    20     0.367    0    1 up    message            78  combined request, C_R f693e57b; ctl-up n 16
+    21     0.697    0    1 up    message            78  combined request, C_R f693e57b; ctl-up n 16
 ...
-    26     0.453    0    1 down  message            19  2.04 to #20; ctl-down (empty)
+    27     0.753    0    1 down  message            19  2.04 to #21; ctl-down (empty)
 ...
-    46     0.614    0    1 -     disconnected        -  ended by the device or by a loss of the link, after 0.418 s
+    47     0.912    0    1 -     disconnected        -  ended by the device or by a loss of the link, after 0.434 s
 ```
 
 `TIME` is in seconds from the first record of the merged timeline.
@@ -811,11 +810,11 @@ A term with a leading `-` must not match.
 ### 6.3 `show`
 
 ```
-$ courier-inspect show gw-0.courier.jsonl srv-0.courier.jsonl --keys keys.txt 22
-#22  0.367 s  source 0 (gw-0), line 18  connection 1  from the device
+$ courier-inspect show gw-0.courier.jsonl srv-0.courier.jsonl --keys keys.txt 23
+#23  0.697 s  source 0 (gw-0), line 19  connection 1  from the device
 message: combined request, C_R f693e57b; ctl-up n 16
 flags: decrypted
-links: segment #21, same-bytes #25, same-bytes #26, response #29, handshake #11
+links: segment #22, same-bytes #26, same-bytes #27, response #30, handshake #12
 
 message                      78 bytes  0202b452960900f693e57...
   frame layer
@@ -823,8 +822,8 @@ message                      78 bytes  0202b452960900f693e57...
     segments                 1
     EID                      device 21cacc72ec5e6cda, EID_hs of its handshake  0da3a26afa80
   msg-id                     a1f15361d5293a70
-    #25                      source 0, 0.000 s after
-    #26                      source 1, 0.027 s after
+    #26                      source 0, 0.000 s after
+    #27                      source 1, 0.012 s after
   outer CoAP
     code                     0.02 POST  02
     token                    b452

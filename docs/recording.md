@@ -92,10 +92,9 @@ Failed connections and incomplete messages of the sample `lossy-link`:
 ```
 $ cargo run -p courier-inspect -- list samples/sim/lossy-link/*.courier.jsonl --filter is:error
     ID      TIME  SRC CONN DIR   KIND              LEN  SUMMARY
-    48    60.899    0    - -     connect-failed      -  address 40:00:00:00:00:01: no connection
-    54    66.156    0    - -     connect-failed      -  address 40:00:00:00:00:01: no connection
-    64    71.538    0    2 up    message           627  incomplete message of 627 bytes after 2 segments: a new message started
-   157   405.062    0    4 up    message           627  incomplete message of 627 bytes after 2 segments: the connection ended
+    62    63.090    0    2 up    message           627  incomplete message of 627 bytes after 2 segments: the connection ended
+    83   124.394    0    3 up    message           627  incomplete message of 627 bytes after 2 segments: a new message started
+   168   427.160    0    - -     connect-failed      -  address 40:00:00:00:00:01: no connection
 ```
 
 Every place where one message appears (`msg-id`, from `show`):
