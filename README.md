@@ -7,9 +7,10 @@ that Wireshark has for IP networks.
 Courier is experimental. The protocol, its implementation and this tool have no cryptographic
 review.
 
-State: `courier-record` writes recordings and key logs. `courier-inspect` lists the records. It
-does not decode messages yet, and it has no viewer yet. [docs/design.md](docs/design.md)
-describes version 1.
+State: `courier-record` writes recordings and key logs. `courier-inspect` decodes them, decrypts
+them with a key log, and shows them in the terminal and in a local viewer. The tests use the
+simulator and the virtual device of the core. No test used a radio, a real device or a second
+computer. [docs/design.md](docs/design.md) describes version 1.
 
 ## Build
 
@@ -23,6 +24,26 @@ cargo test --workspace --features courier-record/keylog,courier-record/live
 scripts/make-samples.sh --check
 scripts/check-keylog.sh
 ```
+
+## Show a sample
+
+The repository has recordings of the simulator with their key logs. The keys come from a public
+seed.
+
+```
+cd samples/sim/first-contact
+cargo run -p courier-inspect -- summary gw-0.courier.jsonl srv-0.courier.jsonl --keys keys.txt
+cargo run -p courier-inspect -- list gw-0.courier.jsonl srv-0.courier.jsonl --keys keys.txt
+cargo run -p courier-inspect -- show gw-0.courier.jsonl srv-0.courier.jsonl --keys keys.txt 22
+cargo run -p courier-inspect -- view gw-0.courier.jsonl srv-0.courier.jsonl --keys keys.txt
+```
+
+`view` prints an address with a random token. Open it in a browser on the same computer. The
+viewer listens on 127.0.0.1 only. `follow` shows a file that a node still writes. `--help` lists
+the filter terms.
+
+Without `--keys` the content of protected messages stays encrypted. The program warns that other
+users can read `keys.txt`, because git does not keep the mode 0600.
 
 ## Record
 

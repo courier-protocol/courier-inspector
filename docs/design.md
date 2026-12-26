@@ -1,7 +1,7 @@
 # Courier Inspector: design of version 1
 
-State: work package A (9.6) is implemented. The decoder (B) and the viewer
-(C) are design. Date: 2026-12-26.
+State: the work packages A, B and C (9.6) are implemented. Section 9.7
+lists what no test covers. Date: 2026-12-26.
 
 The Courier Inspector is a tool for developers. It records what a Courier
 gateway and a Courier server send and receive, and it shows the recording.
@@ -201,6 +201,9 @@ Example of a gateway recording (shortened values):
   flag `cut`.
 - A record with a known kind and a missing or malformed field is a bad
   line. A value above its limit of 2.6 is a malformed field.
+- A number above 2^53 - 1 is a malformed field. The page of the viewer reads
+  JSON numbers as floating point values, and a larger one would change
+  there. The drivers of the core count connections and requests from 1.
 - A line with an unknown kind has no effect and is not counted. The line
   numbers count it.
 - The reader does not check that `t` does not decrease. The decoder sorts
@@ -216,9 +219,12 @@ Example of a gateway recording (shortened values):
 `t` is in milliseconds. Its base depends on the header.
 
 - `clock: unix`. The writer takes `t` from a monotonic clock of its
-  process. `t` is 0 at the creation of the file. The absolute time of a
-  record is `start_ms + t`. A step of the wall clock during the recording
-  has no effect on the order or on the intervals.
+  process. At the creation of the file it reads the wall clock and the
+  monotonic clock together. `start_ms` is the wall clock in whole
+  milliseconds. `t` counts from `start_ms`, so that the absolute time of a
+  record is `start_ms + t`, cut to whole milliseconds once. Recordings of
+  one computer therefore agree on the time. A step of the wall clock
+  during the recording has no effect on the order or on the intervals.
 - `clock: sim`. `t` is the simulated time of `courier_sim::World` in
   milliseconds. All files of one simulation have the same base.
 
@@ -228,13 +234,21 @@ adapter uses Unix time.
 
 Several files are merged by absolute time. Records with the same time keep
 the order of the files on the command line and the order inside each file.
-The tool refuses to merge `unix` files with `sim` files.
+One exception: a `sync` of a server follows the gateway request with the
+same body, and the response of the gateway follows the `sync`. On one
+computer the three often have the same millisecond. The tool refuses to
+merge `unix` files with `sim` files.
 
 Limit: `unix` files of two computers are compared by the wall clocks of
 these computers at the start of each recording. The tool does not correct
 a difference of the clocks. The `msg-id` links between a gateway file and
 a server file show such a difference: a request that the server received
 before the gateway sent it.
+
+The same limit holds in a smaller form on one computer. The system can
+correct the wall clock between the start of two recordings, in a step or
+slowly. The two files then differ by this correction, and a `sync` can
+appear before its request. The tool does not move an item to another time.
 
 ### 2.6 Limits
 
@@ -357,19 +371,27 @@ What the key log does not hold:
    compile_error!("the feature `keylog` is for test builds: build without --release");
    ```
 
+   Its build script `build.rs` refuses the feature for every cargo profile
+   that inherits from `release`. The item alone is not sufficient: a
+   changed profile or the environment variable
+   `CARGO_PROFILE_RELEASE_DEBUG_ASSERTIONS=true` switches the debug
+   assertions on in a release build. Neither changes the variable
+   `PROFILE` that the build script reads.
+
    The feature `keylog` of `courier-server` in the core only gives the
    keys to an observer that the program installed. It writes no file.
    `scripts/check-keylog.sh` checks three facts. The resolved features of
    every crate of this repository and of the core programs have no
-   `keylog` by default. A release build with the feature fails. The
+   `keylog` by default. A release build with the feature fails, with and
+   without debug assertions. The
    programs `courier-record` (debug and release) and `courier-server` of
    the core, built without the feature, contain no function name and no
    text of the key log writer. The script finds the same names in a build
    with the feature, so the search itself is checked.
 
-   Limit: the compiler has no direct test for a release build. The item
-   tests `debug_assertions`. A changed cargo profile that switches them on
-   in a release build defeats it.
+   Limit: a profile that inherits from `dev` counts as a test build, also
+   if it switches the optimization on. The checks do not stop a person who
+   ships a test build or changes the source.
 3. **File.** The writer creates the file with `create_new` and mode 0600.
    It refuses an existing path. It does not follow a symbolic link,
    because `create_new` fails on one. A build with the feature fails on a
@@ -591,7 +613,12 @@ layer 8 reads the inner payload.
   decoder computes `EID(n)` for a range of `n`. The range starts at the
   `n` of the first decrypted `ctl-up` of this context set and covers 96
   values below and 4096 values above it. Without a decrypted `ctl-up` it
-  covers 0 to 65535. A match names the device (`kid_i`) and `n`.
+  covers 0 to 65535. The decoder computes at most 2,097,152 EIDs. The
+  context sets without a decrypted `ctl-up` share the rest of this number
+  in equal parts. A match names the device (`kid_i`) and `n`.
+- **Two forms of an EID.** Profile L advertises the first 6 bytes of an
+  EID, and `info` states 6 or 8 bytes. The decoder compares the first 6
+  bytes.
 - **`message_1` and context set, with keys.** SHA-256 of a recorded
   `message_1` is compared with `message_1_hash` of the key log.
 
@@ -600,8 +627,16 @@ layer 8 reads the inner payload.
 For each line of the key log the decoder holds a `ContextSet` and a table
 from `kid` to (direction, index). The table is filled for the indexes 0 to
 127 of both directions. When an index above the highest known index minus
-64 matches, the table grows by 128 indexes. A context set has at most
-65536 indexes in the table.
+64 matches, the table grows by 128 indexes, up to 65536.
+
+A recording can start long after the handshake. At the first message that
+no table knows, all tables grow once to 4096 indexes, if the key log has at
+most 64 context sets. A context set whose first recorded index is above
+the table is not decrypted. The limit is 4096 or, with more than 64 context
+sets, 128.
+
+The decoder uses at most 8192 context sets. A note states that the rest of
+the key log is not used.
 
 | Message | Context | Steps |
 |---------|---------|-------|
@@ -617,6 +652,10 @@ The verification result is part of the item: "verified with context set
 message". The second text has several causes: no key log line for this
 handshake, a changed message, or a message of another device. The tool
 does not guess the cause.
+
+Flags: a protected message without plaintext has the flag `nokey`, also
+without a key log. It has the flag `error` only if a key log is loaded and
+no key verifies it.
 
 Redaction: the decoder never puts these values into an item, a JSON
 output or a terminal: the bytes of the key log, the content key of a
@@ -654,6 +693,12 @@ bytes that any BLE node near the gateway chose.
   field of the input.
 - State per connection exists for at most 4096 connections per file. The
   decoder drops the oldest state first.
+- The trees of all items together have at most 4,000,000 nodes. Later items
+  have no details, and the filter terms that search the tree (6.2) miss
+  them.
+- No limit exists for the run time. A crafted file at the limits of the
+  reader needed 144 s and 1.9 GB of memory in a release build on a busy
+  computer.
 - The decoder checks sizes before each call of the OSCORE functions:
   `work` has the ciphertext length plus 16 bytes, and a ciphertext above
   1152 bytes is not passed on. `ARCHITECTURE.md` 4.2 lists a panic of
@@ -675,7 +720,7 @@ to a gateway or a server.
 
 ```
 courier-inspect summary FILE... [--keys KEYLOG]
-courier-inspect list    FILE... [--keys KEYLOG] [--filter EXPR] [--limit N] [--json]
+courier-inspect list    FILE... [--keys KEYLOG] [--filter EXPR] [--limit N] [--json] [--utc]
 courier-inspect show    FILE... [--keys KEYLOG] ID [--json]
 courier-inspect follow  FILE    [--keys KEYLOG] [--filter EXPR]
 courier-inspect view    FILE... [--keys KEYLOG] [--port N]
@@ -687,25 +732,29 @@ wrong arguments. A cut end and bad lines are reported and give status 0.
 The item number `ID` is the position in the merged timeline. It is stable
 for the same files in the same order.
 
-The outputs below are illustrations. No program produced them.
+The outputs in 6.1 to 6.3 come from the program and the samples in
+`samples/sim`. Three dots stand for lines or bytes that are left out.
 
 ### 6.1 `summary`
 
 ```
-$ courier-inspect summary gw.courier.jsonl srv.courier.jsonl --keys keys.txt
+$ cd samples/sim/lossy-link
+$ courier-inspect summary gw-0.courier.jsonl srv-0.courier.jsonl --keys keys.txt
 sources
-  0  gw.courier.jsonl    gateway  gw-0    412 records  closed
-  1  srv.courier.jsonl   server   srv-0    38 records  closed, the server wrote a key log
-clock      sim, 1000.000 s to 8200.410 s
+  0  gw-0.courier.jsonl  gateway  gw-0  310 records  closed
+  1  srv-0.courier.jsonl  server  srv-0  10 records  closed, the server wrote a key log
+clock      sim, 1000.000 s to 2371.932 s
 keys       1 context set
-servers    iot.example.com   consent ok, 6 sync requests, 0 failed
-devices    1 with keys (kid_I 0102030405060708), 3 EIDs, 3 addresses
-           0 without keys
-sessions   4 connections, 1 failed attempt
-messages   9 from devices, 5 to devices; 12 decrypted, 0 without key, 2 not protected
-problems   2
-  #231  connection 3: NACK reason 1 for message 2 (gateway cannot take the uplink now)
-  #305  request 9 to iot.example.com: offline
+servers    iot.example.com  consent ok, 7 sync requests, 0 failed
+devices    kid_I 289b0ee53e059afb, 3 EIDs, 2 addresses
+           0 EIDs without a known device
+sessions   5 connections, 2 failed attempts
+messages   5 from devices, 5 to devices; 8 decrypted, 0 encrypted without a key, 2 not protected
+problems   4
+  #48  address 40:00:00:00:00:01: no connection
+  #54  address 40:00:00:00:00:01: no connection
+  #64  connection 2: incomplete message of 627 bytes after 2 segments: a new message started
+  #157  connection 4: incomplete message of 627 bytes after 2 segments: the connection ended
 ```
 
 The list of problems has at most 20 entries. A problem is an item with the
@@ -717,20 +766,25 @@ log is loaded.
 ### 6.2 `list`
 
 ```
-$ courier-inspect list gw.courier.jsonl --keys keys.txt --filter 'conn=1'
-  ID      TIME  SRC CONN DIR   KIND       LEN  SUMMARY
-  12     0.231  0   1    -     connected       address 40:00:00:00:00:01, ATT_MTU 247
-  13     0.238  0   1    up    frame       47  MSG first, num 0, entry 254, length 43
-  14     0.238  0   1    up    message     43  info: iot.example.com EID 5d0c41a09e77b312, limit 1152
-  15     0.238  0   1    down  frame        2  ACK 0
-  16     0.244  0   1    up    frame       67  MSG first, num 1, entry 0, length 63
-  17     0.244  0   1    up    message     63  EDHOC message_1, C_I 0, EID_hs 5d0c41a09e77b312
-  18     0.244  0   1    down  frame        2  ACK 1
-  19     0.245  0   1    up    frame        1  END
-  27     0.391  0   1    down  message     56  EDHOC message_2, response to #17
-  31     0.402  0   1    up    message     80  combined request, C_R 9a41c07e; ctl-up n 5, limit 1152
-  40     0.611  0   1    down  message     24  2.04 to #31; ctl-down (empty)
-  44     0.640  0   1    -     disconnected    by the device, 0.409 s
+$ cd samples/sim/first-contact
+$ courier-inspect list gw-0.courier.jsonl --keys keys.txt --filter 'conn=1'
+    ID      TIME  SRC CONN DIR   KIND              LEN  SUMMARY
+     4     0.196    0    1 -     connected           -  address 40:00:00:00:00:01, ATT_MTU 247
+     5     0.219    0    1 up    frame              39  MSG first, num 0, entry 254, length 35
+     6     0.219    0    1 up    message            35  info: iot.example.com EID 0da3a26afa80, limit 512, blob
+     7     0.219    0    1 down  frame               2  ACK 0
+     9     0.222    0    1 up    frame              67  MSG first, num 1, entry 0, length 63
+    10     0.222    0    1 up    message            63  EDHOC message_1, C_I 00, EID_hs 0da3a26afa80d421
+    11     0.222    0    1 down  frame               2  ACK 1
+    12     0.222    0    1 up    frame               1  END
+    16     0.319    0    1 down  frame              60  MSG first, num 0, entry 0, length 56
+    17     0.319    0    1 down  message            56  EDHOC message_2, response to #10
+...
+    20     0.367    0    1 up    message            78  combined request, C_R f693e57b; ctl-up n 16
+...
+    26     0.453    0    1 down  message            19  2.04 to #20; ctl-down (empty)
+...
+    46     0.614    0    1 -     disconnected        -  ended by the device or by a loss of the link, after 0.418 s
 ```
 
 `TIME` is in seconds from the first record of the merged timeline.
@@ -746,45 +800,54 @@ A term with a leading `-` must not match.
 | `src=N` | Source file |
 | `conn=N` | Connection |
 | `dir=up`, `dir=down` | Direction: from the device, to the device |
-| `eid=HEX` | EID with this prefix |
+| `eid=HEX` | EID with this prefix, also `EID_hs`. Of a value with more than 6 bytes the first 6 count (5.3). |
 | `server=NAME` | Server name |
 | `device=HEX` | `kid_I` with this prefix (needs keys) |
 | `msg=HEX` | `msg-id` with this prefix |
-| `is:FLAG` | Flag: `error`, `decrypted`, `nokey`, `incomplete`, `redacted` |
+| `is:FLAG` | Flag: `error`, `decrypted`, `nokey`, `plain`, `incomplete`, `redacted`, `cut` |
 | `t>=S`, `t<=S` | Time in seconds, as in the column `TIME` |
 | other text | Substring of the summary, without regard to case |
 
 ### 6.3 `show`
 
 ```
-$ courier-inspect show gw.courier.jsonl --keys keys.txt 31
-#31  0.402 s  source 0 (gw-0), line 33  connection 1  from the device
-message, 80 bytes, msg-id 7c1f0be2a9d04455
+$ courier-inspect show gw-0.courier.jsonl srv-0.courier.jsonl --keys keys.txt 22
+#22  0.367 s  source 0 (gw-0), line 18  connection 1  from the device
+message: combined request, C_R f693e57b; ctl-up n 16
+flags: decrypted
+links: segment #21, same-bytes #25, same-bytes #26, response #29, handshake #11
+
+message                      78 bytes  0202b452960900f693e57...
   frame layer
-    entry            0 (iot.example.com)
-    segments         1 (#30)
+    entry                    0 (iot.example.com)
+    segments                 1
+    EID                      device 21cacc72ec5e6cda, EID_hs of its handshake  0da3a26afa80
+  msg-id                     a1f15361d5293a70
+    #25                      source 0, 0.000 s after
+    #26                      source 1, 0.027 s after
   outer CoAP
-    code             0.02 POST
-    token            a91c
-    option 9 OSCORE  09 00 9a41c07e
-    option 21 EDHOC  (empty)
-    payload          72 bytes
+    code                     0.02 POST  02
+    token                    b452
+    option 9 OSCORE          0900f693e57b
+    option 21 EDHOC          (empty)
+    payload                  65 bytes
   EDHOC
-    class            combined request (RFC 9668)
-    C_R              9a41c07e
-    message_3        19 bytes, not decrypted (the key log has no EDHOC keys)
+    class                    combined request (RFC 9668)
+    C_R                      f693e57b
+    message_3                28 bytes, not decrypted (a key log has no EDHOC keys)
   OSCORE
-    context          base context of context set 9a41c07e, device 0102030405060708
-    result           verified
-    inner code       0.02 POST
-    inner option 11  .well-known / courier
-    inner option 12  60 (application/cbor)
+    context                  base context of context set f693e57b
+    device                   21cacc72ec5e6cda
+    result                   verified
+    inner code               0.02 POST  02
+    inner option 11 Uri-Path ".well-known"  2e77656c6c2d6b6e6f776e
+    inner option 11 Uri-Path "courier"  636f7572696572
+    inner option 12 Content-Format 60 (application/cbor)  3c
+    inner payload            5 bytes
   control resource
     ctl-up
-      1 n                    5
+      1 n                    16
       2 home record version  1
-      4 limit                1152
-links: response #40, same bytes in #33 (sync request), handshake #17
 ```
 
 `--json` prints the item in the shape of 9.4 with `tree`.
@@ -795,6 +858,10 @@ links: response #40, same bytes in #33 (sync request), handshake #17
 `list` does, and then each new item when its record is complete. It reads
 new lines of the key log before each batch. It ends at an `end` record or
 with Ctrl-C. Version 1 follows one file.
+
+`follow` keeps the messages of the file in memory. It does not print an
+item again: a message that it printed before the key log had its line stays
+encrypted on the screen. A later `list` decrypts it.
 
 ### 6.5 `view`
 
@@ -933,6 +1000,7 @@ this server while it runs. It is for a test server with test devices.
 | A web page of another origin reads the viewer | Loopback only, token, `Host` check, no CORS header |
 | DNS rebinding | `Host` check |
 | Another local user reads the viewer | Token in the URL. The URL is visible in the process list of browsers on some systems. The measure is partial. |
+| A local process blocks the viewer: 8 connections that send nothing hold all threads for 5 s, and it can open them again | Accepted. The process needs no token. It can stop the display and cannot read it. A larger number of threads only raises the number of connections that it needs. The viewer answers again when the connections end. |
 | The viewer loads something from the network | No external URL in the page, content security policy `default-src 'none'` |
 
 ### 8.4 Statements about the protocol
@@ -1008,6 +1076,7 @@ shared crates have the same versions. The lock file is committed.
 
 ```rust
 pub const VERSION: u32 = 1;
+pub const MAX_NUMBER: u64 = (1 << 53) - 1;        // largest number in a recording
 pub const MAX_LINE: usize = 266_240;
 pub const MAX_RECORDS: usize = 2_000_000;
 pub const MAX_FILE: u64 = 256 * 1024 * 1024;      // bytes that read_all reads
@@ -1433,8 +1502,8 @@ Acceptance:
 8. A test opens every protected uplink in server recordings with the key
    log and finds the payloads that the device sent.
 
-**B: decoder and commands.** Needs A1. Uses the samples of A2 when they
-exist, and `samples/hand` before.
+**B: decoder and commands.** State: done. Needs A1. Uses the samples of
+A2 when they exist, and `samples/hand` before.
 
 - Layers 1 to 12 of Section 5, links, decryption, redaction, filter,
   `summary`, `list`, `show`, `follow`.
@@ -1465,8 +1534,8 @@ Acceptance:
 10. `follow` on a file that a test writes in steps prints each item once
     and handles a half-written last line.
 
-**C: viewer.** Needs A1. Works against `samples/hand/items.json` until B
-delivers.
+**C: viewer.** State: done. Needs A1. Works against
+`samples/hand/items.json` until B delivers.
 
 - `view.rs` and the three files of the page.
 
@@ -1492,6 +1561,9 @@ Acceptance:
 ### 9.7 Tests that version 1 does not have
 
 - No test with a radio, a real device or a second computer.
+- No test with Linux or Windows, with Firefox or Safari.
+- No sample has a firmware message or a claim code. Tests of the decoder
+  make them.
 - No browser automation. Acceptance C4 and C6 are manual.
 - No long fuzzing run. The mutation test is short.
 - No measurement of the cost of a recording on a small gateway computer.
