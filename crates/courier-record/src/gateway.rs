@@ -274,10 +274,13 @@ mod tests {
             tap.action(now, &Action::Write { conn, frame });
             tap.event(now, &gw::Event::Tick);
             tap.event(now, &gw::Event::WritesDone { conn });
-            let position = Location {
-                lat: 1,
-                lon: 2,
-                accuracy: None,
+            let position = gw::Fix {
+                location: Location {
+                    lat: 1,
+                    lon: 2,
+                    accuracy: None,
+                },
+                age: courier_core::Duration::from_secs(0),
             };
             tap.event(now, &gw::Event::Position(Some(position)));
         });
