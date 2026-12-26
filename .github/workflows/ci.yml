@@ -12,11 +12,6 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
-env:
-  # The core branch with the hooks of the inspector. It is not published yet, so the step that
-  # fetches it fails until then. Set `main` after the merge of the hooks into the core.
-  CORE_REF: inspector-hooks
-
 jobs:
   check:
     runs-on: ubuntu-24.04
@@ -30,7 +25,7 @@ jobs:
           path: courier-inspector
           persist-credentials: false
       # Cargo.toml expects the core in ../courier.
-      - run: git clone --depth 1 --branch "$CORE_REF" https://codeberg.org/fschuette/courier courier
+      - run: git clone --depth 1 https://github.com/courier-protocol/courier courier
         working-directory: .
       - run: sudo apt-get update -q && sudo apt-get install -qy libclang-dev libdbus-1-dev pkg-config
       - run: cargo fmt --all -- --check

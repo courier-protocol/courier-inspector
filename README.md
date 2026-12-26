@@ -1,190 +1,80 @@
-# Courier Inspector
+<p align="center">
+  <img src=".github/assets/banner.png" alt="Courier Inspector" width="100%">
+</p>
 
-A tool for developers of [Courier](https://codeberg.org/fschuette/courier) devices, gateways and
-servers. It records what a gateway and a server send and receive, and shows the recording. It
-has the role that Wireshark has for IP networks.
+<p align="center">
+  <a href="docs/recording.md">Record</a>
+  · <a href="docs/key-log.md">Decrypt</a>
+  · <a href="docs/live-run.md">Live run</a>
+  · <a href="docs/design.md">Design</a>
+  · <a href="https://github.com/courier-protocol/courier">Protocol</a>
+</p>
 
-**Experimental.** The protocol, its implementation and this tool have no cryptographic review.
+<p align="center">
+  <img src="https://img.shields.io/badge/license-Apache--2.0-00747a" alt="License: Apache-2.0">
+  <img src="https://img.shields.io/badge/status-alpha-b83219" alt="Status: alpha">
+  <img src="https://img.shields.io/badge/Rust-1.88%2B-1f3148" alt="Rust 1.88 or later">
+</p>
 
-| Program | Function |
-|---------|----------|
-| `courier-record` | Writes recordings from the simulator, a test gateway or a test server |
-| `courier-inspect` | Shows recordings in the terminal and in a local viewer |
-
-A gateway has no keys. A recording without a key log shows discovery, routing, sizes and times.
-The content of protected messages stays encrypted.
-
-## Before you start
-
-The build needs Rust 1.88 or later, a C compiler and libclang. On Linux, the feature `live` also
-needs `libdbus-1-dev` and `pkg-config`.
-
-The core repository must be beside this one, in `../courier`:
-
-```
-some-directory/
-  courier/            the core
-  courier-inspector/  this repository
-```
-
-**The inspector needs hooks in the core that are not published yet.** They are on the core
-branch `inspector-hooks`. The branch `main` on Codeberg does not have them, and with it the
-build fails with `package courier-server does not have that feature`. Until the branch is
-published, you need a copy of the core that has it.
-
-Run all commands in the directory of this repository.
-
-## First result with a sample
-
-The repository has recordings of the simulator with their key logs. A first build of
-`courier-inspect` took one minute on macOS with `CARGO_BUILD_JOBS=3`, with the dependencies
-already downloaded.
+Courier Inspector records what a Courier gateway or server sends and receives. It
+shows the recording in the terminal and in a local viewer. Use it to find faults
+in Courier devices, gateways and servers, as you use Wireshark for IP networks.
 
 ```
-cargo run -p courier-inspect -- summary samples/sim/first-contact/*.courier.jsonl
-cargo run -p courier-inspect -- list samples/sim/first-contact/*.courier.jsonl
-```
-
-The messages after the handshake show `encrypted, no key log`. Add the key log of the sample:
-
-```
-cargo run -p courier-inspect -- list samples/sim/first-contact/*.courier.jsonl \
-    --keys samples/sim/first-contact/keys.txt
-```
-
-A part of the output:
-
-```
-warning: other users can read the key log samples/sim/first-contact/keys.txt (mode 644)
     ID      TIME  SRC CONN DIR   KIND              LEN  SUMMARY
     22     0.367    0    1 up    message            78  combined request, C_R f693e57b; ctl-up n 16
     32     0.476    0    1 up    message            52  ctl-up n 16
     35     0.488    0    1 up    message            43  0.02 POST /m, 16 bytes "temperature 21.5"
 ```
 
-The warning is correct for a sample: git does not keep the mode 0600. The keys of the samples
-come from a public seed and protect nothing.
+> [!WARNING]
+> This tool is alpha software. A key log contains secret keys. Record a key log
+> only with test devices.
 
-Show one item, then open the viewer:
+## Programs
 
-```
-cargo run -p courier-inspect -- show samples/sim/first-contact/*.courier.jsonl \
-    --keys samples/sim/first-contact/keys.txt 22
-cargo run -p courier-inspect -- view samples/sim/first-contact/*.courier.jsonl \
-    --keys samples/sim/first-contact/keys.txt
-```
+| Program | Function |
+|---------|----------|
+| `courier-record` | Writes recordings from the simulator, a test gateway or a test server |
+| `courier-inspect` | Shows recordings in the terminal and in a local viewer |
 
-`view` prints an address with a random token:
+A gateway has no keys. A recording without a key log shows discovery, routing,
+sizes and times. The content of protected messages stays encrypted.
 
-```
-viewer: http://127.0.0.1:7878/dbaca75b8ce4e3921a3b1c79051f812f/
-The page shows decrypted content. Close the program with Ctrl-C.
-```
+## Quick start
 
-Open the address in a browser on the same computer. The viewer listens on 127.0.0.1 only.
+You need Rust 1.88 or later, a C compiler and libclang. On Linux, the feature
+`live` also needs `libdbus-1-dev` and `pkg-config`.
 
-## Your own gateway and test server
+1. Get both repositories. They must be in the same directory.
 
-This run needs no Bluetooth. The demo gateway of the core has a virtual device in its process.
-`courier-setup` of the core creates the keys and certificates in `target/demo`:
+   ```
+   git clone https://github.com/courier-protocol/courier
+   git clone https://github.com/courier-protocol/courier-inspector
+   cd courier-inspector
+   ```
 
-```
-cargo run --manifest-path ../courier/Cargo.toml -p courier-demo --bin courier-setup -- \
-    --dir target/demo
-mkdir -p target/rec
-```
+2. Show a sample recording with its key log.
 
-Terminal 1, the server on `127.0.0.1:8443`. The first build of `courier-record` with the feature
-`live` took three minutes on the same computer:
+   ```
+   cargo run -p courier-inspect -- list samples/sim/first-contact/*.courier.jsonl \
+       --keys samples/sim/first-contact/keys.txt
+   ```
 
-```
-cargo run -p courier-record --features live -- server --record target/rec/srv.courier.jsonl
-```
+3. Open the viewer.
 
-Wait until the server prints `iot.example.com on https://127.0.0.1:8443`. A gateway that starts
-before this line prints `request to a server: no trusted connection to the server`. In a run of
-20 s it did not send the request again. In that case, stop both programs and start again with
-new file names.
+   ```
+   cargo run -p courier-inspect -- view samples/sim/first-contact/*.courier.jsonl \
+       --keys samples/sim/first-contact/keys.txt
+   ```
 
-Terminal 2, the gateway with the virtual device:
+4. Open the address that the program prints in a browser on the same computer.
 
-```
-cargo run -p courier-record --features live -- gateway --record target/rec/gw.courier.jsonl \
-    --ca target/demo/ca.pem --resolve iot.example.com=127.0.0.1:8443 --allow-private \
-    --virtual-device target/demo
-```
+The program gives a warning because other users can read the key log. This is
+correct for the samples. Their keys come from a public seed and protect no data.
 
-The gateway prints `device: response got reading 1` after a few seconds. Stop both programs
-with Ctrl-C. Then read the two files together:
-
-```
-cargo run -p courier-inspect -- summary target/rec/gw.courier.jsonl target/rec/srv.courier.jsonl
-```
-
-A part of the output of a run of 20 s:
-
-```
-servers    iot.example.com  consent ok, 5 sync requests, 0 failed
-devices    2 EIDs without a known device
-sessions   2 connections, 0 failed attempts
-messages   5 from devices, 5 to devices; 0 decrypted, 8 encrypted without a key, 2 not protected
-           The content of protected messages is encrypted. Only a key log opens it.
-problems   0
-```
-
-The programs do not write over a file. Use new file names for the next run.
-[docs/recording.md](docs/recording.md) has the options, also for a gateway with a radio.
-
-## With the key log
-
-A test server can write a key log. It needs a build with the cargo feature `keylog` **and** the
-option `--keylog`. **The key log holds secret keys. Use it only with test devices.** Read
-[docs/key-log.md](docs/key-log.md) first.
-
-Terminal 1:
-
-```
-cargo run -p courier-record --features live,keylog -- server \
-    --record target/rec/srv2.courier.jsonl --keylog target/rec/keys.txt
-```
-
-Terminal 2, after the server printed its address:
-
-```
-cargo run -p courier-record --features live -- gateway --record target/rec/gw2.courier.jsonl \
-    --ca target/demo/ca.pem --resolve iot.example.com=127.0.0.1:8443 --allow-private \
-    --virtual-device target/demo
-```
-
-Terminal 3 shows the items while the gateway writes them:
-
-```
-cargo run -p courier-inspect -- follow target/rec/gw2.courier.jsonl --keys target/rec/keys.txt
-```
-
-After Ctrl-C in terminals 1 and 2:
-
-```
-cargo run -p courier-inspect -- list target/rec/gw2.courier.jsonl target/rec/srv2.courier.jsonl \
-    --keys target/rec/keys.txt --filter kind=message
-```
-
-A part of the output:
-
-```
-    20     0.054    0    1 up    message            78  combined request, C_R 9cd7da62; ctl-up n 16
-    27     0.056    0    1 down  message            19  2.04 to #20; ctl-down (empty)
-    30     0.056    0    1 up    message            52  ctl-up n 16
-    33     0.056    0    1 up    message            39  0.02 POST /text, 9 bytes "reading 1"
-    40     0.062    0    1 down  message            19  2.04 to #30; ctl-down (empty)
-    42     0.062    0    1 down  message            29  2.05 to #33; 13 bytes "got reading 1"
-```
-
-After the test, delete the key log, the recordings and the demo keys:
-
-```
-rm -r target/rec target/demo
-```
+To record your own gateway and server, do the procedure in
+[Live run](docs/live-run.md).
 
 ## Commands
 
@@ -206,14 +96,23 @@ courier-inspect view    FILE... [--keys KEYLOG] [--port N]
 - The decoder has no limit for its run time. A crafted recording can use much time and memory.
 - A local process without the token can block the viewer. It cannot read it.
 
-## Documents
+## Documentation
 
-- [docs/recording.md](docs/recording.md): how to record and read
-- [docs/key-log.md](docs/key-log.md): how to decrypt, and the risks
-- [docs/design.md](docs/design.md): design of version 1, formats, threats
-- [samples/README.md](samples/README.md): the sample recordings
-- [CONTRIBUTING.md](CONTRIBUTING.md): how to change the code
+| Document | Content |
+|----------|---------|
+| [Recording](docs/recording.md) | How to record and read |
+| [Live run](docs/live-run.md) | A gateway and a test server on one computer |
+| [Key log](docs/key-log.md) | How to decrypt, and the risks |
+| [Design](docs/design.md) | Formats, design and threats |
+| [Samples](samples/README.md) | The sample recordings |
 
-## Licence
+## Contribute
 
-Apache-2.0
+Read the [contribution guide](CONTRIBUTING.md) before you
+open a pull request. To report a vulnerability, follow the
+[security policy](https://github.com/courier-protocol/.github/blob/main/SECURITY.md). Do not open a public issue
+for a vulnerability.
+
+## License
+
+This repository has the license [Apache-2.0](LICENSE).
