@@ -2,9 +2,10 @@
 
 use courier_capture::{hex, keylog};
 use courier_decode::check_shape;
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::TcpStream;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
+use std::process::{Child, Command, Output, Stdio};
 
 const SCENARIOS: [&str; 7] = [
     "first-contact",
@@ -212,4 +213,71 @@ fn follow_a_growing_file() {
     let content = rows.iter().filter(|r| r.contains("temperature 21.5"));
     assert_eq!(content.count(), 2);
     assert!(!rows.iter().any(|r| r.contains("encrypted")));
+}
+
+/// Stops the program at the end of a test.
+struct Running(Child);
+impl Drop for Running {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+/// The program `view` with the decoder: for each scenario the viewer has the items of `list`,
+/// and the trees of `show`.
+#[test]
+fn view_serves_the_decoded_samples() {
+    for s in SCENARIOS {
+        let (files, path) = (files(s), keys(s));
+        let child = Command::new(env!("CARGO_BIN_EXE_courier-inspect"))
+            .arg("view")
+            .args(&files)
+            .args(["--keys", &path, "--port", "0"])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let mut child = Running(child);
+        let mut line = String::new();
+        let mut out = BufReader::new(child.0.stdout.take().unwrap());
+        out.read_line(&mut line).unwrap();
+        let url = line.trim().strip_prefix("viewer: http://").unwrap();
+        let (host, token) = url.split_once('/').unwrap();
+        let get = |what: &str| {
+            let mut c = TcpStream::connect(host).unwrap();
+            write!(c, "GET /{token}{what} HTTP/1.1\r\nHost: {host}\r\n\r\n").unwrap();
+            let mut reply = String::new();
+            c.read_to_string(&mut reply).unwrap();
+            let (head, body) = reply.split_once("\r\n\r\n").unwrap();
+            assert!(head.starts_with("HTTP/1.1 200 OK"), "{s} {what}: {head}");
+            body.to_string()
+        };
+        let json = |what: &str| serde_json::from_str::<serde_json::Value>(&get(what)).unwrap();
+        assert!(get("").contains("app.js"));
+        // The filter of a click on a connection, and all items.
+        for (query, filter) in [
+            ("", ""),
+            ("&filter=conn%3D1+is%3Adecrypted", "conn=1 is:decrypted"),
+        ] {
+            let args = ["--keys", &path, "--json", "--filter", filter];
+            let list = run("list", &files, &args);
+            let list: Vec<serde_json::Value> = list
+                .lines()
+                .map(|l| serde_json::from_str(l).unwrap())
+                .collect();
+            let items = json(&format!("api/items?limit=2000{query}"));
+            assert_eq!(items["rows"].as_array(), Some(&list), "{s} {filter}");
+            assert!(items["error"].is_null());
+        }
+        for id in json("api/summary")["summary"]["problems"]
+            .as_array()
+            .unwrap()
+        {
+            let id = id.to_string();
+            let shown = run("show", &files, &["--keys", &path, &id, "--json"]);
+            let shown: serde_json::Value = serde_json::from_str(&shown).unwrap();
+            assert_eq!(json(&format!("api/item?id={id}")), shown);
+        }
+    }
 }
