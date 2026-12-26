@@ -1,0 +1,42 @@
+name: ci
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # The core branch with the hooks of the inspector. It is not published yet, so the step that
+  # fetches it fails until then. Set `main` after the merge of the hooks into the core.
+  CORE_REF: inspector-hooks
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: courier-inspector
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: courier-inspector
+          persist-credentials: false
+      # Cargo.toml expects the core in ../courier.
+      - run: git clone --depth 1 --branch "$CORE_REF" https://codeberg.org/fschuette/courier courier
+        working-directory: .
+      - run: sudo apt-get update -q && sudo apt-get install -qy libclang-dev libdbus-1-dev pkg-config
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo clippy -p courier-record --all-targets --features keylog,live -- -D warnings
+      - run: cargo test --workspace
+      - run: cargo test --workspace --features courier-record/keylog,courier-record/live
+      - run: scripts/make-samples.sh --check
+      - run: scripts/check-keylog.sh
