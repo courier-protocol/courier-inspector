@@ -1,0 +1,134 @@
+# Builds the release of a version tag. RELEASING.md has the procedure.
+# A manual start builds and tests the same files and publishes nothing.
+name: release
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+
+env:
+  # The builds of a release use no cache.
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_RELEASE_STRIP: symbols
+
+jobs:
+  version:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - if: github.ref_type == 'tag'
+        run: scripts/release.sh check "$GITHUB_REF_NAME"
+      - id: version
+        run: echo "version=$(scripts/release.sh version)" >> "$GITHUB_OUTPUT"
+
+  checks:
+    needs: version
+    uses: ./.github/workflows/ci.yml
+
+  linux:
+    needs: version
+    strategy:
+      matrix:
+        include:
+          - { arch: x86_64, runner: ubuntu-24.04 }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    # Debian 12: the programs then need glibc 2.36 or later. Rust 1.100.1.
+    container: rust@sha256:ee8a3230f0354f37138a93947f3e75893448215e160623e125340aa2da114b1d
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: scripts/get-courier.sh
+      - run: apt-get update -q && apt-get install -qy libclang-dev libdbus-1-dev pkg-config
+      - run: scripts/build-programs.sh dist
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: programs-linux-${{ matrix.arch }}
+          path: dist
+          if-no-files-found: error
+
+  macos:
+    needs: version
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: scripts/get-courier.sh
+      - run: |
+          rustup toolchain install 1.100.1 --profile minimal -t aarch64-apple-darwin -t x86_64-apple-darwin
+          rustup default 1.100.1
+      - run: scripts/build-programs.sh dist aarch64-apple-darwin x86_64-apple-darwin
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: programs-macos-universal
+          path: dist
+          if-no-files-found: error
+
+  package:
+    needs: [version, linux, macos]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: scripts/get-courier.sh
+      - run: |
+          rustup toolchain install 1.100.1 --profile minimal
+          rustup default 1.100.1
+          cargo install --locked cargo-cyclonedx --version 0.5.10
+          cargo install --locked cargo-about --version 0.9.3 --features cli
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: programs-*
+          path: programs
+      - run: scripts/package-release.sh programs dist
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: dist
+          if-no-files-found: error
+
+  # The only job with permission to write. It runs no code of the repository.
+  publish:
+    if: github.ref_type == 'tag'
+    needs: [checks, package]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: release
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: dist
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-checksums: dist/SHA256SUMS
+      - name: Create the draft of the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          mv dist/NOTES.md .
+          gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --draft \
+            --title "$GITHUB_REF_NAME" --notes-file NOTES.md

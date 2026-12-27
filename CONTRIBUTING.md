@@ -1,18 +1,8 @@
 # Contribute
 
-Put the core repository beside this one, see the [README](README.md#quick-start).
-
-Run these commands before a change goes to review. CI runs the same ones.
-
-```
-cargo fmt --all -- --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo clippy -p courier-record --all-targets --features keylog,live -- -D warnings
-cargo test --workspace
-cargo test --workspace --features courier-record/keylog,courier-record/live
-scripts/make-samples.sh --check
-scripts/check-keylog.sh
-```
+Run `scripts/get-courier.sh` once. It puts the released version of the core that
+`courier.ref` names beside this repository. Run `scripts/ci.sh` before a change goes to
+review. CI runs the same script.
 
 Rules:
 

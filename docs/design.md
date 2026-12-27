@@ -1014,7 +1014,7 @@ is authentic, or that a session is secure.
 
 ```
 courier-inspector/
-  Cargo.toml              workspace, edition 2021, rust-version 1.88, unsafe_code = "forbid"
+  Cargo.toml              workspace, edition 2021, rust-version 1.89, unsafe_code = "forbid"
   docs/design.md
   samples/                recordings and key logs from the simulator
   scripts/check-keylog.sh

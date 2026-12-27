@@ -13,7 +13,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/license-Apache--2.0-00747a" alt="License: Apache-2.0">
   <img src="https://img.shields.io/badge/status-alpha-b83219" alt="Status: alpha">
-  <img src="https://img.shields.io/badge/Rust-1.88%2B-1f3148" alt="Rust 1.88 or later">
+  <img src="https://img.shields.io/badge/Rust-1.89%2B-1f3148" alt="Rust 1.89 or later">
 </p>
 
 Courier Inspector records what a Courier gateway or server sends and receives. It
@@ -43,15 +43,20 @@ sizes and times. The content of protected messages stays encrypted.
 
 ## Quick start
 
-You need Rust 1.88 or later, a C compiler and libclang. On Linux, the feature
+The [releases](https://github.com/courier-protocol/courier-inspector/releases) contain
+the two programs and the samples for Linux and macOS. With them you need no build:
+use `./courier-inspect` in place of `cargo run -p courier-inspect --`. The programs of
+a release cannot write a key log.
+
+You need Rust 1.89 or later, a C compiler and libclang. On Linux, the feature
 `live` also needs `libdbus-1-dev` and `pkg-config`.
 
-1. Get both repositories. They must be in the same directory.
+1. Get the code. The script puts the protocol core beside this repository.
 
    ```
-   git clone https://github.com/courier-protocol/courier
    git clone https://github.com/courier-protocol/courier-inspector
    cd courier-inspector
+   scripts/get-courier.sh
    ```
 
 2. Show a sample recording with its key log.
@@ -91,7 +96,7 @@ courier-inspect view    FILE... [--keys KEYLOG] [--port N]
 ## Limits of this version
 
 - No test used a radio, a real device or a second computer.
-- The programs ran on macOS. Linux and Windows are not tested.
+- On Linux only the automatic tests ran. Windows is not tested.
 - The key log writer exists only on Unix.
 - The decoder has no limit for its run time. A crafted recording can use much time and memory.
 - A local process without the token can block the viewer. It cannot read it.
@@ -105,6 +110,8 @@ courier-inspect view    FILE... [--keys KEYLOG] [--port N]
 | [Key log](docs/key-log.md) | How to decrypt, and the risks |
 | [Design](docs/design.md) | Formats, design and threats |
 | [Samples](samples/README.md) | The sample recordings |
+| [Changelog](CHANGELOG.md) | Changes of each version |
+| [Release](RELEASING.md) | Procedure of a release |
 
 ## Contribute
 
