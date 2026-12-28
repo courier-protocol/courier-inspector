@@ -555,7 +555,7 @@ checksum = "773648b94d0e5d620f64f280777445740e61fe701025087ec8b57f45c791888b"
 
 [[package]]
 name = "courier-ble"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "btleplug",
  "courier-core",
@@ -570,14 +570,14 @@ dependencies = [
 
 [[package]]
 name = "courier-capture"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde_json",
 ]
 
 [[package]]
 name = "courier-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "heapless",
  "hmac",
@@ -588,7 +588,7 @@ dependencies = [
 
 [[package]]
 name = "courier-decode"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "courier-capture",
  "courier-core",
@@ -598,7 +598,7 @@ dependencies = [
 
 [[package]]
 name = "courier-demo"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "courier-ble",
  "courier-core",
@@ -620,7 +620,7 @@ dependencies = [
 
 [[package]]
 name = "courier-device"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "courier-core",
  "courier-security",
@@ -633,7 +633,7 @@ dependencies = [
 
 [[package]]
 name = "courier-gateway"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "courier-core",
  "log",
@@ -643,7 +643,7 @@ dependencies = [
 
 [[package]]
 name = "courier-inspect"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "courier-capture",
  "courier-decode",
@@ -653,7 +653,7 @@ dependencies = [
 
 [[package]]
 name = "courier-net"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "axum",
  "axum-server",
@@ -671,7 +671,7 @@ dependencies = [
 
 [[package]]
 name = "courier-record"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "courier-ble",
  "courier-capture",
@@ -690,7 +690,7 @@ dependencies = [
 
 [[package]]
 name = "courier-security"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "coap-message",
  "coap-message-implementations",
@@ -711,7 +711,7 @@ dependencies = [
 
 [[package]]
 name = "courier-server"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "courier-core",
  "courier-security",
@@ -724,7 +724,7 @@ dependencies = [
 
 [[package]]
 name = "courier-sim"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "aes",
  "courier-core",

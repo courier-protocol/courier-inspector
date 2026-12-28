@@ -84,7 +84,7 @@ Rejected containers:
 The first line is the header.
 
 ```json
-{"courier-recording":1,"role":"gateway","clock":"unix","start_ms":1798243200000,"node":"gw-0","tool":"courier-record 0.1.0"}
+{"courier-recording":1,"role":"gateway","clock":"unix","start_ms":1798243200000,"node":"gw-0","tool":"courier-record 0.2.0"}
 ```
 
 | Key | Type | Content |
@@ -176,7 +176,7 @@ Rules of the writer:
 Example of a gateway recording (shortened values):
 
 ```json
-{"courier-recording":1,"role":"gateway","clock":"sim","start_ms":null,"node":"gw-0","tool":"courier-record 0.1.0"}
+{"courier-recording":1,"role":"gateway","clock":"sim","start_ms":null,"node":"gw-0","tool":"courier-record 0.2.0"}
 {"t":1000000,"k":"online","on":true}
 {"t":1000152,"k":"adv","addr":"400000000001","data":"0201061b21...","conn":true,"rep":0}
 {"t":1000152,"k":"connect","addr":"400000000001"}

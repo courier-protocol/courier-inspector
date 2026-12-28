@@ -1,4 +1,4 @@
-{"courier-recording":1,"role":"gateway","clock":"sim","start_ms":null,"node":"gw-1","tool":"courier-record 0.1.0"}
+{"courier-recording":1,"role":"gateway","clock":"sim","start_ms":null,"node":"gw-1","tool":"courier-record 0.2.0"}
 {"t":1000000,"k":"online","on":true}
 {"t":1000000,"k":"mark","text":"the device meets the gateway for the first time"}
 {"t":1060946,"k":"mark","text":"both gateways go offline, the device meets one after the other"}

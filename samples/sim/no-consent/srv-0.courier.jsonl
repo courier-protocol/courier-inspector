@@ -1,3 +1,3 @@
-{"courier-recording":1,"role":"server","clock":"sim","start_ms":null,"node":"srv-0","tool":"courier-record 0.1.0","keylog":true}
+{"courier-recording":1,"role":"server","clock":"sim","start_ms":null,"node":"srv-0","tool":"courier-record 0.2.0","keylog":true}
 {"t":1000000,"k":"mark","text":"the device names a host that does not run Courier"}
 {"t":1180000,"k":"end","why":"closed"}

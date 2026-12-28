@@ -33,18 +33,18 @@ async fn recordings_of_both_sides() {
     #[cfg(feature = "keylog")]
     let tap =
         tap.with_key_log(courier_capture::keylog::KeyLogWriter::create(&path("keys.txt")).unwrap());
-    demo.with(|s, _, _| s.set_tap(Some(Box::new(tap)))).unwrap();
+    demo.with(|s, _, _| s.set_tap(Some(Box::new(tap))));
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let at = listener.local_addr().unwrap();
     let tls = tls_config(&f.chain, &f.tls_key).unwrap();
     tokio::spawn(serve(listener, tls, demo.clone()));
 
     let ca = std::fs::read(path(files::CA)).unwrap();
-    let (net, results) = HttpsTransport::new(ClientConfig {
-        allow_private_addresses: true,
-        roots: Some(reqwest::Certificate::from_pem_bundle(&ca).unwrap()),
-        hosts: [(NAME.to_string(), at)].into(),
-    });
+    let mut client = ClientConfig::default();
+    client.allow_private_addresses = true;
+    client.roots = Some(reqwest::Certificate::from_pem_bundle(&ca).unwrap());
+    client.hosts = [(NAME.to_string(), at)].into();
+    let (net, results) = HttpsTransport::new(client);
     let (events, ble_events) = mpsc::channel(1024);
     let (tx, mut lines) = mpsc::unbounded_channel();
     let (identity, home) = files::device(&dir.0).unwrap();

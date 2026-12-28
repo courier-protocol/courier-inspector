@@ -55,10 +55,8 @@ async fn stop_signal() {
 
 /// Runs a gateway until SIGTERM, SIGINT or the end of the radio.
 pub async fn gateway(o: GatewayOptions) -> Result<(), Error> {
-    let mut client = ClientConfig {
-        allow_private_addresses: o.allow_private,
-        ..Default::default()
-    };
+    let mut client = ClientConfig::default();
+    client.allow_private_addresses = o.allow_private;
     if let Some(pem) = o.ca {
         client.roots = Some(reqwest::Certificate::from_pem_bundle(&pem)?);
     }
@@ -126,7 +124,7 @@ pub async fn server(o: ServerOptions) -> Result<(), Error> {
     let listener = std::net::TcpListener::bind(&o.listen)?;
     logger::start(false);
     let (demo, mut device) = server::create(&files, Box::new(|line| println!("{line}")))?;
-    demo.with(|s, _, _| s.set_tap(Some(Box::new(o.tap))))?;
+    demo.with(|s, _, _| s.set_tap(Some(Box::new(o.tap))));
     println!(
         "{} on https://{}",
         files.name.as_str(),
@@ -135,11 +133,7 @@ pub async fn server(o: ServerOptions) -> Result<(), Error> {
 
     let timers = async {
         loop {
-            match demo.tick() {
-                Ok(wait) => tokio::time::sleep(wait).await,
-                // The state in memory can be half changed. The program ends.
-                Err(e) => return Err::<(), Error>(e.into()),
-            }
+            tokio::time::sleep(demo.tick()).await;
         }
     };
     let sender = demo.clone();
@@ -154,7 +148,7 @@ pub async fn server(o: ServerOptions) -> Result<(), Error> {
     });
     let result = tokio::select! {
         r = serve(listener, tls, demo.clone()) => r.map_err(Error::from),
-        r = timers => r,
+        () = timers => Ok(()),
         () = stop_signal() => Ok(()),
     };
     o.recorder.close(Instant::ZERO);

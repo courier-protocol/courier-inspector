@@ -20,7 +20,7 @@ The key log is off by default. It needs both:
 No environment variable switches it on. A release build with the feature fails:
 
 ```
-error: courier-capture@0.1.0: the feature `keylog` is for test builds: build without --release
+error: courier-capture@0.2.0: the feature `keylog` is for test builds: build without --release
 error: build script logged errors
 ```
 
