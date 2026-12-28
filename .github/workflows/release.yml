@@ -55,6 +55,7 @@ jobs:
       - run: scripts/get-courier.sh
       - run: apt-get update -q && apt-get install -qy libclang-dev libdbus-1-dev pkg-config
       - run: scripts/build-programs.sh dist
+      - run: scripts/test-programs.sh dist
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: programs-linux-${{ matrix.arch }}
@@ -74,6 +75,7 @@ jobs:
           rustup toolchain install 1.100.1 --profile minimal -t aarch64-apple-darwin -t x86_64-apple-darwin
           rustup default 1.100.1
       - run: scripts/build-programs.sh dist aarch64-apple-darwin x86_64-apple-darwin
+      - run: scripts/test-programs.sh dist
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: programs-macos-universal
